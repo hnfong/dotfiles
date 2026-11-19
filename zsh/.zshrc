@@ -86,10 +86,6 @@ fi
 export EDITOR="nvim"
 export GIT_EDITOR="nvim"
 
-# Disable automatic network activity in pi (model catalog refreshes etc.)
-# See https://docs.pi.dev/latest/environment-variables
-export PI_OFFLINE=1
-
 # Rust initialization
 source "$HOME/.cargo/env"
 
