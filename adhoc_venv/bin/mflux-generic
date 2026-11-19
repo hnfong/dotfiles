@@ -8,31 +8,39 @@ popd >/dev/null
 if [[ "$1" = "--type" ]]; then
     shift
     MODEL_TYPE=$1
+else
+    MODEL_TYPE=schnell
+fi
+
     shift
 
-    case "$MODEL_TYPE" in
-        "flux2")
-            mflux-generate-flux2 --model themindstudio/flux2-klein-9b-mlx-4bit "$@"
-            ;;
-        "z-image")
-            mflux-generate-z-image-turbo --model filipstrand/Z-Image-Turbo-mflux-4bit "$@"
-            ;;
-        "krea")
-            mflux-generate --model black-forest-labs/FLUX.1-Krea-dev "$@"
-            ;;
+# Warning: will be used without quotes later, avoid args with space here
+COMMON_ARGS="--output $MODEL_TYPE.png --width 800 --height 600"
 
-        "all")
-            set -x
-            "$0" --type flux2 "$@"
-            "$0" --type z-image "$@"
-            "$0" --type krea "$@"
-            "$0" "$@"  # schnell
-            ;;
-        *)
-            echo "Unknown model type: $MODEL_TYPE"
-            exit 1
-            ;;
-    esac
-else
-    PYTHONWARNINGS=ignore exec mflux-generate --model schnell "$@"
-fi
+set -x
+case "$MODEL_TYPE" in
+    "flux3")
+        mflux-generate-flux3 --model flux3-image-klein $COMMON_ARGS "$@"
+        ;;
+    "flux2")
+        mflux-generate-flux2 --model themindstudio/flux2-klein-9b-mlx-4bit $COMMON_ARGS "$@"
+        ;;
+    "z-image")
+        mflux-generate-z-image-turbo --model filipstrand/Z-Image-Turbo-mflux-4bit $COMMON_ARGS "$@"
+        ;;
+    "schnell")
+        mflux-generate --model schnell $COMMON_ARGS "$@"
+        ;;
+
+    "all")
+        set -x
+        "$0" --type schnell "$@"
+        "$0" --type flux3 "$@"
+        "$0" --type flux2 "$@"
+        "$0" --type z-image "$@"
+        ;;
+    *)
+        echo "Unknown model type: $MODEL_TYPE"
+        exit 1
+        ;;
+esac

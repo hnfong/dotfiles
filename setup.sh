@@ -96,3 +96,4 @@ fi
 NEW_NPM_DIR=`ls -rt ~/apps | grep node- | tail -n 1`
 ~/apps/"$NEW_NPM_DIR"/bin/npm config set prefix "$HOME/apps/$NEW_NPM_DIR"
 ~/apps/"$NEW_NPM_DIR"/bin/npm install -g bash-language-server htmx-lsp pyright typescript-language-server
+~/apps/"$NEW_NPM_DIR"/bin/npm install -g --ignore-scripts @earendil-works/pi-coding-agent
