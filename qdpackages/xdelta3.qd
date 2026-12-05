@@ -1,0 +1,24 @@
+[type]
+name = "BuildFromSource"
+
+[package]
+name = "xdelta3"
+version = "3.2.0"
+
+[source]
+# canonical repo is jmacd/xdelta (Apache-2.0; the xdelta.org downloads
+# are long dead). Since 3.2.x the sources live in the xdelta3/
+# subdirectory and build with CMake only -- no autotools.
+git = "https://github.com/jmacd/xdelta"
+tag = "v{version}"
+
+[build]
+workdir = "xdelta/xdelta3"
+# NOTE: requires cmake on PATH (qdpackages/cmake.qd installs it; a
+# directory install runs recipes alphabetically, so cmake comes first)
+script = "cmake -B build -DCMAKE_BUILD_TYPE=Release && cmake --build build"
+
+[install]
+destination = "apps"
+copy = ["{staging}/xdelta/xdelta3/build/xdelta3 -> {destination}/xdelta3"]
+symlink = ["{destination}/xdelta3 -> {bin}/xdelta3"]

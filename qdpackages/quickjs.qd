@@ -1,0 +1,23 @@
+[type]
+name = "BuildFromSource"
+
+[package]
+name = "quickjs"
+version = "2026.06.04"
+
+[source]
+# bellard/quickjs is still the canonical repo; it does NOT use git tags,
+# so "version" is the date of the latest release noted on
+# https://www.bellard.org/quickjs/ and bump can only verify HEAD exists
+git = "https://github.com/bellard/quickjs"
+
+[build]
+workdir = "quickjs"
+make = ""
+# the Makefile's install target honours PREFIX and places bin/, lib/
+# and include/ under it
+install = "make install PREFIX={destination}"
+
+[install]
+destination = "apps/quickjs"
+symlink = ["{destination}/bin/qjs -> {bin}/qjs", "{destination}/bin/qjsc -> {bin}/qjsc"]

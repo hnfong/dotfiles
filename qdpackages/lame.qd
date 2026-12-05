@@ -1,0 +1,28 @@
+[type]
+name = "BuildFromSource"
+
+[package]
+name = "lame"
+version = "3.100"
+
+[source]
+# NOTE: lame 4.0 exists but its configure hard-requires pkg-config on
+# PATH (even though no Makefile uses it); this machine has no
+# pkg-config, so we stay on the 3.100 line, which the current
+# ~/apps/lame build also uses.
+url = "https://downloads.sourceforge.net/project/lame/lame/{version}/lame-{version}.tar.gz"
+sha256 = "ddfe36cab873794038ae2c1210557ad34857a4b6bdc515785d1da9e175b1da1e"
+
+[build]
+workdir = "lame-{version}"
+# lame.h defines DEPRECATED_OR_OBSOLETE_CODE_REMOVED=1, which makes
+# lame_init_old static -- but libmp3lame.sym still exports it, and
+# modern macOS ld refuses to link the dylib with an exported-but-
+# undefined symbol. Drop it from the export list before building.
+script = "./configure --prefix={destination} && sed -i '' '/lame_init_old/d' include/libmp3lame.sym && make && make install"
+
+[install]
+destination = "apps/lame"
+# the whole prefix tree (bin/include/lib/share) lands under {destination};
+# only the CLI tool needs to be on PATH -- the library stays in-tree
+symlink = ["{destination}/bin/lame -> {bin}/lame"]
