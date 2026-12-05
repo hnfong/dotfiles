@@ -86,11 +86,11 @@ fi
 
 cd ~/dotfiles
 if ! which htop; then
-    bin/qdinstall qdpackages/htop.qdi
+    bin/qdi.py qdpackages/htop.qd
 fi
 
 if ! ls ~/apps/node-*; then
-    bin/qdinstall qdpackages/node.qdi
+    bin/qdi.py qdpackages/node.qd
 fi
 
 NEW_NPM_DIR=`ls -rt ~/apps | grep node- | tail -n 1`
