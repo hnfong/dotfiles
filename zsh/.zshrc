@@ -111,8 +111,8 @@ function j {
     elif [ -d "$1" ]; then
         if [ "${1:0:1}" = "/" ]; then
             cd "$1"
-        elif [ "$PWD"/"$1" ]; then
-            cd "$PWD"/$1
+        elif [ -d "$PWD/$1" ]; then
+            cd "$PWD/$1"
         else
             cd "$1"
         fi
@@ -127,8 +127,8 @@ function gg {
     elif [ -d "$1" ]; then
         if [ "${1:0:1}" = "/" ]; then
             echo "$1" > /tmp/last_go
-        elif [ "$PWD"/"$1" ]; then
-            echo "$PWD"/"$1" > /tmp/last_go
+        elif [ -d "$PWD/$1" ]; then
+            echo "$PWD/$1" > /tmp/last_go
         else
             echo "$1" > /tmp/last_go
         fi

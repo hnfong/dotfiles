@@ -24,7 +24,7 @@ pushd pkg-config-0.29.2
 CFLAGS="-Wno-int-conversion" ./configure --prefix="$prefix" --with-internal-glib
 make -j 10
 make install
-popd ..
+popd
 
 # Download and install dependencies
 
@@ -60,7 +60,7 @@ pushd gnupg-2.4.8
 ./configure --prefix="$prefix"
 make -j 10
 make install
-popd ..
+popd
 
 ln -sf "$prefix"/bin/gpg ~/bin/gpg
 
