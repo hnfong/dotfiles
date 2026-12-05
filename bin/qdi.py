@@ -26,12 +26,17 @@ When the install argument is a directory, every *.qd recipe in it is
 installed in turn; the run continues past failures and exits non-zero
 if any recipe failed.
 
-Templates in recipes: {version}, {os}, {arch}, {home}, {destination},
-{workdir}, {bin}.  {os} is darwin/linux; {arch} is arm64/x86_64.
-{destination} is the package root ([install] destination, overridable
-with --dest); {bin} is the binary directory (~/bin, overridable with
---bin).  dst paths in install specs that carry no template resolve
-relative to $HOME as before.
+Templates in recipes: {version}, {os}, {arch}, {home}, {root},
+{destination}, {workdir}, {bin}.  {os} is darwin/linux; {arch} is
+arm64/x86_64.
+
+--dest DIR sets the install *root* (an alternate $HOME for placement):
+[install] destination and the default bin directory resolve under it.
+The recipe's [install] destination is a suffix under that root (like
+the old DESTINATION_SUFFIX), so each package keeps its own directory,
+e.g. <root>/apps/rar.  --bin DIR overrides the binary directory
+(default <root>/bin).  Relative --dest/--bin paths resolve against the
+CWD.
 
 Requires Python 3.9+.  Uses stdlib tomllib when available, otherwise the
 vendored tomli in bin/_vendor/.
@@ -178,21 +183,25 @@ def make_context(recipe: dict, dest_override: str | None = None,
     pkg = recipe["package"]
     install = recipe.get("install", {})
 
-    # the recipe's [install] destination is a $HOME-relative suffix (like the
-    # old DESTINATION_SUFFIX); CLI overrides are ordinary paths, resolved
-    # relative to the current working directory
-    destination = Path(dest_override or install.get("destination", "apps")).expanduser()
+    def resolve(p: Path) -> Path:
+        p = p.expanduser()
+        return p if p.is_absolute() else Path.cwd() / p
+
+    # --dest is the install root (an alternate $HOME for placement); the
+    # recipe's [install] destination is a suffix under that root, so each
+    # package keeps its own directory (e.g. <root>/apps/rar)
+    root = resolve(Path(dest_override)) if dest_override else Path.home()
+    destination = Path(install.get("destination", "apps"))
     if not destination.is_absolute():
-        destination = (Path.cwd() if dest_override else Path.home()) / destination
-    bin_dir = Path(bin_override).expanduser() if bin_override else Path.home() / "bin"
-    if bin_override and not bin_dir.is_absolute():
-        bin_dir = Path.cwd() / bin_dir
+        destination = root / destination
+    bin_dir = resolve(Path(bin_override)) if bin_override else root / "bin"
     build = recipe.get("build", {})
     return {
         "version": pkg["version"],
         "os": detect_os(),
         "arch": detect_arch(),
         "home": str(Path.home()),
+        "root": str(root),
         "destination": str(destination),
         "bin": str(bin_dir),
         "workdir": build.get("workdir", ""),
@@ -341,7 +350,7 @@ def install_files(specs: list[str], workdir: Path, ctx: dict) -> list[str]:
         dst_raw = expand(dst_raw, ctx, "install spec %r" % spec)
         dst = Path(dst_raw).expanduser()
         if not dst.is_absolute():
-            dst = Path.home() / dst
+            dst = Path(ctx["root"]) / dst
 
         matches = sorted(globmod.glob(str(workdir / src_glob), recursive=True))
         if not matches:
@@ -585,9 +594,9 @@ def main(argv: list[str] | None = None) -> int:
         "install", help="install from a recipe file or a directory of .qd recipes")
     p_install.add_argument("recipe", help="recipe file (.qd) or directory of .qd recipes")
     p_install.add_argument("--dest", metavar="DIR",
-                           help="override [install] destination (the {destination} template)")
+                           help="install root; [install] destination and the default bin resolve under it")
     p_install.add_argument("--bin", metavar="DIR",
-                           help="override the binary directory (the {bin} template, default ~/bin)")
+                           help="override the binary directory (default <root>/bin)")
     p_install.set_defaults(func=cmd_install)
 
     p_list = sub.add_parser("list", help="list installed packages")
