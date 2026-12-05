@@ -38,6 +38,20 @@ e.g. <root>/apps/rar.  --bin DIR overrides the binary directory
 (default <root>/bin).  Relative --dest/--bin paths resolve against the
 CWD.
 
+[install] placement keys, all lists of 'src -> dst' specs, applied in
+the order copy, move, symlink:
+
+  copy     copy src (glob, relative to the unpacked working dir) to dst
+  move     like copy but moves instead of copying
+  symlink  create a symlink at dst pointing at src; src is an exact path
+           to an already-installed file (typically under {destination}),
+           never the temp working dir; relative src resolves against the
+           install root
+
+A dst ending in '/' means 'place into that directory'; otherwise a file
+src is placed at the exact dst path (rename allowed) and a directory src
+is placed *at* dst, replacing any leftover.
+
 Requires Python 3.9+.  Uses stdlib tomllib when available, otherwise the
 vendored tomli in bin/_vendor/.
 """
@@ -164,15 +178,27 @@ def load_recipe(path: Path) -> dict:
                 "%s: [source] url or git is required for type %s" % (path.name, rtype)
             )
 
-    # install.files is a list of "src -> dst" strings
-    files = data.get("install", {}).get("files", [])
-    if not isinstance(files, list) or any(not isinstance(s, str) for s in files):
-        raise RecipeError("%s: [install] files must be a list of strings" % path.name)
-    for spec in files:
-        if spec.count("->") != 1:
-            raise RecipeError(
-                "%s: bad install spec %r (expected 'src -> dst')" % (path.name, spec)
-            )
+    # [install] placement keys: copy / move / symlink, each a list of
+    # "src -> dst" specs
+    install = data.get("install", {})
+    if "files" in install:
+        raise RecipeError(
+            "%s: [install] files has been replaced by copy, move and symlink"
+            % path.name)
+    unknown = set(install) - {"destination", "copy", "move", "symlink"}
+    if unknown:
+        raise RecipeError("%s: unknown [install] key(s): %s"
+                          % (path.name, ", ".join(sorted(unknown))))
+    for key in ("copy", "move", "symlink"):
+        specs = install.get(key, [])
+        if not isinstance(specs, list) or any(not isinstance(s, str) for s in specs):
+            raise RecipeError("%s: [install] %s must be a list of strings"
+                              % (path.name, key))
+        for spec in specs:
+            if spec.count("->") != 1:
+                raise RecipeError(
+                    "%s: bad %s spec %r (expected 'src -> dst')"
+                    % (path.name, key, spec))
 
     data["_path"] = str(path.resolve())
     return data
@@ -341,32 +367,63 @@ def fix_exec_bits(path: Path) -> None:
         os.chmod(path, 0o755)
 
 
-def install_files(specs: list[str], workdir: Path, ctx: dict) -> list[str]:
-    """Place files according to 'src -> dst' specs.  Returns installed paths."""
+def place_specs(specs: list[str], workdir: Path, ctx: dict, action: str) -> list[str]:
+    """Apply 'src -> dst' specs for one action: copy, move, or symlink.
+
+    copy/move sources are globs relative to the unpacked working directory.
+    symlink sources are exact paths to already-installed files (typically
+    under {destination}) -- never the temp dir -- resolved against the
+    install root when relative.  Returns the installed/linked paths."""
     installed = []
     for spec in specs:
-        src_glob, dst_raw = [s.strip() for s in spec.split("->")]
-        src_glob = expand(src_glob, ctx, "install spec %r" % spec)
-        dst_raw = expand(dst_raw, ctx, "install spec %r" % spec)
+        src, dst_raw = [s.strip() for s in spec.split("->")]
+        what = "%s spec %r" % (action, spec)
+        dst_raw = expand(dst_raw, ctx, what)
         dst = Path(dst_raw).expanduser()
         if not dst.is_absolute():
             dst = Path(ctx["root"]) / dst
 
+        if action == "symlink":
+            target = Path(expand(src, ctx, what))
+            if not target.is_absolute():
+                target = Path(ctx["root"]) / target
+            if not target.exists():
+                raise RecipeError(
+                    "%s: symlink target %s does not exist (is a copy/move "
+                    "spec for it missing, or ordered after this one?)"
+                    % (what, target))
+            if dst_raw.endswith("/") or dst.is_dir():
+                dst.mkdir(parents=True, exist_ok=True)
+                link = dst / target.name
+            else:
+                link = dst
+            if link.is_symlink():
+                link.unlink()
+            elif link.exists():
+                raise RecipeError("%s: refusing to overwrite existing %s "
+                                  "with a symlink" % (what, link))
+            link.parent.mkdir(parents=True, exist_ok=True)
+            os.symlink(str(target), str(link))
+            step("linked %s -> %s" % (link, target))
+            installed.append(str(link))
+            continue
+
+        src_glob = expand(src, ctx, what)
         matches = sorted(globmod.glob(str(workdir / src_glob), recursive=True))
         if not matches:
-            raise RecipeError("install spec %r: no match for %r" % (spec, src_glob))
+            raise RecipeError("%s: no match for %r" % (what, src_glob))
 
         for match in matches:
-            src = Path(match)
+            src_path = Path(match)
             # cp/rsync-style semantics:
-            #   - dst ending in "/": copy *into* that directory
-            #   - a file src and dst already a directory: copy into it
+            #   - dst ending in "/": place *into* that directory
+            #   - a file src and dst already a directory: place into it
             #   - otherwise: dst is the destination itself; a directory src
-            #     is copied *to* dst, replacing any leftover from a previous
+            #     is placed *at* dst, replacing any leftover from a previous
             #     (possibly failed) run
-            if dst_raw.endswith("/") or (not src.is_dir() and dst.is_dir()):
+            if dst_raw.endswith("/") or (not src_path.is_dir() and dst.is_dir()):
                 dst.mkdir(parents=True, exist_ok=True)
-                target = dst / src.name
+                target = dst / src_path.name
             else:
                 target = dst
             # remove leftovers so reinstalls are idempotent
@@ -375,20 +432,39 @@ def install_files(specs: list[str], workdir: Path, ctx: dict) -> list[str]:
             elif target.exists() or target.is_symlink():
                 target.unlink()
             try:
-                if src.is_dir():
+                if action == "move":
+                    shutil.move(str(src_path), str(target))
+                elif src_path.is_dir():
                     # symlinks=True keeps symlinks as symlinks; some build
                     # trees (e.g. vlang) contain dangling ones that would
                     # otherwise abort the copy
-                    shutil.copytree(src, target, symlinks=True)
+                    shutil.copytree(src_path, target, symlinks=True)
                     fix_exec_bits(target)
                 else:
                     target.parent.mkdir(parents=True, exist_ok=True)
-                    shutil.copy2(src, target)
+                    shutil.copy2(src_path, target)
                     fix_exec_bits(target)
             except (OSError, shutil.Error) as e:
-                raise RecipeError("failed to copy %s to %s: %s" % (src, target, e))
+                raise RecipeError("failed to %s %s to %s: %s" % (action, src_path, target, e))
             step("installed %s" % target)
             installed.append(str(target))
+    return installed
+
+
+def install_placements(recipe: dict, workdir: Path, ctx: dict) -> list[str]:
+    """Apply the recipe's [install] copy/move/symlink specs.
+
+    Fixed order: copy, then move, then symlink -- symlink targets must
+    already exist, i.e. be placed by an earlier copy/move spec."""
+    install = recipe.get("install", {})
+    installed = []
+    for action in ("copy", "move", "symlink"):
+        specs = install.get(action, [])
+        if specs:
+            installed.extend(place_specs(specs, workdir, ctx, action))
+    if not installed:
+        raise RecipeError("%s: [install] needs at least one of copy/move/symlink"
+                          % recipe["package"]["name"])
     return installed
 
 
@@ -407,10 +483,7 @@ def type_download_and_unpack(recipe: dict, workdir: Path, ctx: dict) -> list[str
         )
     archive = fetch(url, sha)
     extract(archive, workdir)
-    specs = recipe.get("install", {}).get("files", [])
-    if not specs:
-        raise RecipeError("%s: [install] files is required" % recipe["package"]["name"])
-    return install_files(specs, workdir, ctx)
+    return install_placements(recipe, workdir, ctx)
 
 
 def type_build_from_source(recipe: dict, workdir: Path, ctx: dict) -> list[str]:
@@ -460,11 +533,8 @@ def type_build_from_source(recipe: dict, workdir: Path, ctx: dict) -> list[str]:
             cmd = shlex.split(expand(build["install"], build_ctx, "build.install"))
             run(cmd, cwd=build_root, what="install")
 
-    specs = recipe.get("install", {}).get("files", [])
-    if not specs:
-        raise RecipeError("%s: [install] files is required" % recipe["package"]["name"])
-    # install specs are always relative to the working root, not the build dir
-    return install_files(specs, workdir, ctx)
+    # placement specs are always relative to the working root, not the build dir
+    return install_placements(recipe, workdir, ctx)
 
 
 TYPES = {

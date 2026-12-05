@@ -19,4 +19,4 @@ install = "make install"
 
 [install]
 destination = "apps/xz"
-files = ["{destination}/bin/* -> {bin}/"]
+copy = ["{destination}/bin/* -> {bin}/"]

@@ -17,7 +17,7 @@ make = ""
 
 [install]
 destination = "apps"
-files = [
+copy = [
   "v -> {destination}/v",
   "{destination}/v/v -> {bin}/v",
 ]

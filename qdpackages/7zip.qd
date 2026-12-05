@@ -12,4 +12,4 @@ url = "https://www.7-zip.org/a/7z2301-mac.tar.xz"
 sha256 = "343eae9ccbbd8f68320adaaa3c87e0244cf39fad0fbec6b9d2cd3e5b0f8a5fbf"
 
 [install]
-files = ["7zz -> {bin}/7zz"]
+copy = ["7zz -> {bin}/7zz"]
