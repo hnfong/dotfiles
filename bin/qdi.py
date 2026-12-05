@@ -39,17 +39,24 @@ e.g. <root>/apps/rar.  --bin DIR overrides the binary directory
 CWD.
 
 [install] placement keys, all lists of 'src -> dst' specs, applied in
-the order copy, move, symlink:
+the order copy, move, symlink.  Base directory for a RELATIVE src:
 
-  copy     copy src (glob, relative to the unpacked working dir) to dst
+  copy/move    the temp working dir where the source was unpacked --
+               you are grabbing things out of the fresh archive
+  symlink      the install root (--dest / $HOME) -- the temp dir is
+               deleted when the install finishes, so links must point
+               at finished installations, not at staging
+
+Absolute src paths are honored as-is in all three verbs.
+
+  copy     copy src (glob) to dst
   move     like copy but moves instead of copying
-  symlink  create a symlink at dst pointing at src; src is a path (or
-           glob) to an already-installed file, typically under
-           {destination}, never the temp working dir; relative src
-           resolves against the install root.  Prefer symlinks for
-           programs that locate resources relative to the executable
-           (e.g. nvim), and for binaries installed into a {destination}
-           tree by a build.
+  symlink  create a symlink at dst pointing at src (path or glob) to an
+           already-installed file, typically under {destination}.
+           Targets must exist when the spec runs (hence symlink specs
+           run last).  Prefer symlinks for programs that locate
+           resources relative to the executable (e.g. nvim), and for
+           binaries installed into a {destination} tree by a build.
 
 A dst ending in '/' means 'place into that directory'; otherwise a file
 src is placed at the exact dst path (rename allowed) and a directory src
