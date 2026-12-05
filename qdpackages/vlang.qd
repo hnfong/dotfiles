@@ -2,8 +2,10 @@
 name = "BuildFromSource"
 
 [package]
+# 0.2.2 (used by the old .qdi) is unbuildable: its thirdparty bootstrap
+# clones a vlang/tccbin branch that no longer exists upstream
 name = "vlang"
-version = "0.2.2"
+version = "0.5.3"
 
 [source]
 git = "https://github.com/vlang/v"

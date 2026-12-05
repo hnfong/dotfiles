@@ -267,10 +267,10 @@ def git_clone(url: str, tag: str | None, workdir: Path) -> Path:
     if target.name.endswith(".git"):
         target = target.with_name(target.name[:-4])
     step("cloning %s" % url)
-    run(["git", "clone", url, str(target)], cwd=workdir)
+    run(["git", "clone", url, str(target)], cwd=workdir, what="git clone")
     if tag:
         step("checking out %s" % tag)
-        run(["git", "checkout", tag], cwd=target)
+        run(["git", "checkout", tag], cwd=target, what="git checkout")
     return target
 
 
@@ -333,20 +333,35 @@ def install_files(specs: list[str], workdir: Path, ctx: dict) -> list[str]:
 
         for match in matches:
             src = Path(match)
-            target = dst
-            into_dir = dst_raw.endswith("/") or dst.is_dir()
-            if into_dir:
+            # cp/rsync-style semantics:
+            #   - dst ending in "/": copy *into* that directory
+            #   - a file src and dst already a directory: copy into it
+            #   - otherwise: dst is the destination itself; a directory src
+            #     is copied *to* dst, replacing any leftover from a previous
+            #     (possibly failed) run
+            if dst_raw.endswith("/") or (not src.is_dir() and dst.is_dir()):
                 dst.mkdir(parents=True, exist_ok=True)
                 target = dst / src.name
-            if src.is_dir():
-                if target.exists():
-                    shutil.rmtree(target)
-                shutil.copytree(src, target)
-                fix_exec_bits(target)
             else:
-                target.parent.mkdir(parents=True, exist_ok=True)
-                shutil.copy2(src, target)
-                fix_exec_bits(target)
+                target = dst
+            # remove leftovers so reinstalls are idempotent
+            if target.is_dir() and not target.is_symlink():
+                shutil.rmtree(target)
+            elif target.exists() or target.is_symlink():
+                target.unlink()
+            try:
+                if src.is_dir():
+                    # symlinks=True keeps symlinks as symlinks; some build
+                    # trees (e.g. vlang) contain dangling ones that would
+                    # otherwise abort the copy
+                    shutil.copytree(src, target, symlinks=True)
+                    fix_exec_bits(target)
+                else:
+                    target.parent.mkdir(parents=True, exist_ok=True)
+                    shutil.copy2(src, target)
+                    fix_exec_bits(target)
+            except (OSError, shutil.Error) as e:
+                raise RecipeError("failed to copy %s to %s: %s" % (src, target, e))
             step("installed %s" % target)
             installed.append(str(target))
     return installed
@@ -378,7 +393,6 @@ def type_build_from_source(recipe: dict, workdir: Path, ctx: dict) -> list[str]:
     if src.get("git"):
         tag = expand(src["tag"], ctx, "source.tag") if src.get("tag") else None
         repo = git_clone(expand(src["git"], ctx, "source.git"), tag, workdir)
-        build_root = repo
     else:
         url = expand(src["url"], ctx, "source.url")
         sha = src.get("sha256")
@@ -389,17 +403,23 @@ def type_build_from_source(recipe: dict, workdir: Path, ctx: dict) -> list[str]:
             )
         archive = fetch(url, sha)
         extract(archive, workdir)
-        build_root = workdir
 
+    # [build] workdir is always relative to the working root, whatever the
+    # source type; without it, git builds run in the repo and tarball builds
+    # in the unpack root.
     build = recipe.get("build", {})
     build_ctx = dict(ctx)
     workdir_rel = expand(build["workdir"], build_ctx, "build.workdir") if build.get("workdir") else ""
     build_ctx["workdir"] = workdir_rel
     if workdir_rel:
-        build_root = build_root / workdir_rel
+        build_root = workdir / workdir_rel
         if not build_root.is_dir():
             raise RecipeError("%s: [build] workdir %r not found after unpacking"
                               % (recipe["package"]["name"], workdir_rel))
+    elif src.get("git"):
+        build_root = repo
+    else:
+        build_root = workdir
 
     if build.get("script"):
         script = expand(build["script"], build_ctx, "build.script")
