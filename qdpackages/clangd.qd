@@ -1,0 +1,17 @@
+# type: DownloadAndUnpack (default)
+
+[package]
+name = "clangd"
+version = "23.1.0"
+
+[source]
+url = "https://github.com/clangd/clangd/releases/download/{version}/clangd-mac-{version}.zip"
+sha256 = "1082e6638223b785ca2daf0939f13afcd0bb95c84ee9a4bbaff4745365159253"
+
+[install]
+destination = "apps"
+# unpacks as clangd_<version>/{bin,include,lib}; clangd locates its
+# bundled lib/clang resources relative to the executable, so the bin
+# entry must be a symlink into the installed tree, not a copy
+copy = ["{staging}/clangd_{version} -> {destination}/"]
+symlink = ["{destination}/clangd_{version}/bin/clangd -> {bin}/clangd"]

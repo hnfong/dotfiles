@@ -1,0 +1,24 @@
+# type: DownloadAndUnpack (default)
+
+[package]
+name = "yt-dlp"
+version = "2026.11.23"
+
+[source]
+# NOTE: use the .zip (onedir) asset, not the bare yt-dlp_macos binary --
+# qdi only unpacks archives, and the zip layout keeps the binary next to
+# its _internal/ support dir. The zip's top level is just
+# yt-dlp_macos + _internal/ (no wrapping directory).
+url = "https://github.com/yt-dlp/yt-dlp/releases/download/{version}/yt-dlp_macos.zip"
+sha256 = "43fc87fc581f64b48c366ce20b9cacb9c2949cc1ac4b9eca56fe25ac52dbb63b"
+
+[install]
+destination = "apps/yt-dlp"
+# the PyInstaller onedir loader finds _internal/ relative to the
+# resolved executable path, so the bin entry must be a symlink into
+# the installed tree
+copy = [
+  "{staging}/yt-dlp_macos -> {destination}/yt-dlp_macos",
+  "{staging}/_internal -> {destination}/_internal",
+]
+symlink = ["{destination}/yt-dlp_macos -> {bin}/yt-dlp"]

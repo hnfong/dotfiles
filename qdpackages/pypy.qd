@@ -1,0 +1,27 @@
+# type: DownloadAndUnpack (default)
+
+[package]
+name = "pypy"
+version = "8.0.1"
+
+[source]
+# PyPy downloads moved from downloads.pypy.org to downloads.python.org;
+# this is the PyPy3.11 interpreter for Apple Silicon. The version here is
+# the PyPy version (7.3.x / 8.0.x), not the CPython compatibility version.
+url = "https://downloads.python.org/pypy/pypy3.11-v{version}-macos_arm64.tar.gz"
+sha256 = "b839268a9eaf41d28e4dc0be20f2201e18121b31dc9ebc8bc19d140d9d34bc6c"
+
+[install]
+destination = "apps"
+# pypy locates its lib-pypy tree relative to the executable, so bin
+# entries must be symlinks into the installed tree
+copy = ["{staging}/pypy3.11-v{version}-macos_arm64 -> {destination}/"]
+# only the interpreters; bin/ also holds a dylib we don't want linked
+symlink = [
+  "{destination}/pypy3.11-v{version}-macos_arm64/bin/pypy -> {bin}/pypy",
+  "{destination}/pypy3.11-v{version}-macos_arm64/bin/pypy3 -> {bin}/pypy3",
+  "{destination}/pypy3.11-v{version}-macos_arm64/bin/pypy3.11 -> {bin}/pypy3.11",
+  "{destination}/pypy3.11-v{version}-macos_arm64/bin/python -> {bin}/python",
+  "{destination}/pypy3.11-v{version}-macos_arm64/bin/python3 -> {bin}/python3",
+  "{destination}/pypy3.11-v{version}-macos_arm64/bin/python3.11 -> {bin}/python3.11",
+]

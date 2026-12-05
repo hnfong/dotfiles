@@ -1,0 +1,15 @@
+# type: DownloadAndUnpack (default)
+
+[package]
+name = "typst"
+version = "0.15.1"
+
+[source]
+# note: the asset name spells the arch "aarch64", not {arch} ("arm64")
+url = "https://github.com/typst/typst/releases/download/v{version}/typst-aarch64-apple-darwin.tar.xz"
+sha256 = "48f62ed034aa3a7978309579ac6ca00045e2ef0da73114e8af27cfd8e74dc05a"
+
+[install]
+# single self-contained binary; the tarball also has LICENSE/NOTICE,
+# which we leave in the unpack dir
+copy = ["{staging}/typst-aarch64-apple-darwin/typst -> {bin}/typst"]

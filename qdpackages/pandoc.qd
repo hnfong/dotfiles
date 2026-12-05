@@ -1,0 +1,16 @@
+# type: DownloadAndUnpack (default)
+
+[package]
+name = "pandoc"
+version = "3.14"
+
+[source]
+url = "https://github.com/jgm/pandoc/releases/download/{version}/pandoc-{version}-arm64-macOS.zip"
+sha256 = "58d6593884fec9d4424b641b92503c316d9c36decb2891ff8d73ae74dd3b6304"
+
+[install]
+destination = "apps"
+# unpacks as pandoc-<version>-arm64/{bin,share}; pandoc finds share/
+# relative to the resolved executable path, so symlink the bin entries
+copy = ["{staging}/pandoc-{version}-arm64 -> {destination}/"]
+symlink = ["{destination}/pandoc-{version}-arm64/bin/* -> {bin}/"]

@@ -1,0 +1,19 @@
+# type: DownloadAndUnpack (default)
+
+[package]
+name = "cmake"
+version = "4.5.1"
+
+[source]
+# macos-universal tarball from the official Kitware GitHub releases
+# (cmake.org points here too)
+url = "https://github.com/Kitware/cmake/releases/download/v{version}/cmake-{version}-macos-universal.tar.gz"
+sha256 = "e1fb288543e4eb2a410e385ecebc64323bda51f0205782f2b094ccd5d572ca2d"
+
+[install]
+destination = "apps"
+# unpacks as cmake-<version>-macos-universal/CMake.app/Contents/...;
+# cmake finds its share/ resources inside the .app bundle relative to
+# the executable, so bin entries must be symlinks
+copy = ["{staging}/cmake-{version}-macos-universal -> {destination}/"]
+symlink = ["{destination}/cmake-{version}-macos-universal/CMake.app/Contents/bin/* -> {bin}/"]
