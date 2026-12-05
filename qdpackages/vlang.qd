@@ -17,5 +17,5 @@ make = ""
 
 [install]
 destination = "apps"
-copy = ["v -> {destination}/v"]
+copy = ["{staging}/v -> {destination}/v"]
 symlink = ["{destination}/v/v -> {bin}/v"]

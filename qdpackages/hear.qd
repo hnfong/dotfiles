@@ -7,4 +7,4 @@ url = "https://github.com/sveinbjornt/hear/releases/download/{version}/hear-{ver
 sha256 = "75c4525907ea4f4e3c3a69c92e549eb7bf6bb90503110ffdc7cff7f0b3687f0f"
 
 [install]
-copy = ["hear-{version}/hear -> {bin}/hear"]
+copy = ["{staging}/hear-{version}/hear -> {bin}/hear"]

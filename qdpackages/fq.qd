@@ -10,4 +10,4 @@ url = "https://github.com/wader/fq/releases/download/v{version}/fq_{version}_mac
 sha256 = "b7fae395469d045d026627a1d945771afad451748c0591c29f419e6bf3709d93"
 
 [install]
-copy = ["fq -> {bin}/fq"]
+copy = ["{staging}/fq -> {bin}/fq"]

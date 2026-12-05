@@ -8,4 +8,4 @@ url = "https://github.com/mgdm/htmlq/releases/download/v{version}/htmlq-x86_64-d
 sha256 = "2df22ac78faa315388855b1341974f84265f283ef409d2b40ce04f222513addf"
 
 [install]
-copy = ["htmlq -> {bin}/htmlq"]
+copy = ["{staging}/htmlq -> {bin}/htmlq"]

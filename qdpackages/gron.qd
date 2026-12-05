@@ -8,4 +8,4 @@ url = "https://github.com/tomnomnom/gron/releases/download/v{version}/gron-darwi
 sha256 = "59034d4aa883c5815784b290567d104669a51f20eaf97f1d8baa4f74e22047d6"
 
 [install]
-copy = ["gron -> {bin}/gron"]
+copy = ["{staging}/gron -> {bin}/gron"]

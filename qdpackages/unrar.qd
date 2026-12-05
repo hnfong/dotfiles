@@ -9,7 +9,7 @@ sha256 = "d4470360055b51c3799372d16b36987189918c381d238f2eb6a469bffd052d61"
 
 [install]
 destination = "apps/rar"
-copy = ["rar/* -> {destination}/"]
+copy = ["{staging}/rar/* -> {destination}/"]
 # matches the old .qdi scheme: bin/ entries are symlinks into the tree
 symlink = [
   "{destination}/rar -> {bin}/rar",

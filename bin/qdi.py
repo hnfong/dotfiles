@@ -17,7 +17,7 @@ State lives in ~/.qdinstall (override with $QDINSTALL_HOME):
   cache/          downloaded archives, keyed by URL, reused across installs
 
 Usage:
-  qdi.py install <recipe.qd | directory> [--dest DIR] [--bin DIR]
+  qdi.py install <recipe.qd | directory> [--root DIR] [--bin DIR]
   qdi.py list
   qdi.py check <recipe.qd>
   qdi.py remove <name>
@@ -27,27 +27,19 @@ installed in turn; the run continues past failures and exits non-zero
 if any recipe failed.
 
 Templates in recipes: {version}, {os}, {arch}, {home}, {root},
-{destination}, {workdir}, {bin}.  {os} is darwin/linux; {arch} is
-arm64/x86_64.
+{staging}, {destination}, {workdir}, {bin}.  {os} is darwin/linux;
+{arch} is arm64/x86_64.
 
---dest DIR sets the install *root* (an alternate $HOME for placement):
+--root DIR sets the install root (an alternate $HOME for placement):
 [install] destination and the default bin directory resolve under it.
 The recipe's [install] destination is a suffix under that root (like
 the old DESTINATION_SUFFIX), so each package keeps its own directory,
 e.g. <root>/apps/rar.  --bin DIR overrides the binary directory
-(default <root>/bin).  Relative --dest/--bin paths resolve against the
+(default <root>/bin).  Relative --root/--bin paths resolve against the
 CWD.
 
 [install] placement keys, all lists of 'src -> dst' specs, applied in
-the order copy, move, symlink.  Base directory for a RELATIVE src:
-
-  copy/move    the temp working dir where the source was unpacked --
-               you are grabbing things out of the fresh archive
-  symlink      the install root (--dest / $HOME) -- the temp dir is
-               deleted when the install finishes, so links must point
-               at finished installations, not at staging
-
-Absolute src paths are honored as-is in all three verbs.
+the order copy, move, symlink:
 
   copy     copy src (glob) to dst
   move     like copy but moves instead of copying
@@ -57,6 +49,16 @@ Absolute src paths are honored as-is in all three verbs.
            run last).  Prefer symlinks for programs that locate
            resources relative to the executable (e.g. nvim), and for
            binaries installed into a {destination} tree by a build.
+
+One rule for relative paths: they resolve against the install root
+(--root / $HOME), in src and dst, for all three verbs.  Absolute paths
+are honored as-is.  The temp working dir where the source is unpacked
+is reachable only through {staging}, e.g.
+
+  copy = ["{staging}/fq -> {bin}/fq"]
+
+{staging} in a dst or in a symlink src is a parse error: anything under
+staging is deleted when the install finishes.
 
 A dst ending in '/' means 'place into that directory'; otherwise a file
 src is placed at the exact dst path (rename allowed) and a directory src
@@ -209,12 +211,23 @@ def load_recipe(path: Path) -> dict:
                 raise RecipeError(
                     "%s: bad %s spec %r (expected 'src -> dst')"
                     % (path.name, key, spec))
+            src_part, dst_part = [s.strip() for s in spec.split("->")]
+            if "{staging}" in dst_part:
+                raise RecipeError(
+                    "%s: [install] %s: {staging} cannot be used in a dst -- "
+                    "the staging dir is deleted when the install finishes"
+                    % (path.name, key))
+            if key == "symlink" and "{staging}" in src_part:
+                raise RecipeError(
+                    "%s: [install] symlink: {staging} cannot be a symlink "
+                    "target -- the link would dangle as soon as the install "
+                    "finishes" % path.name)
 
     data["_path"] = str(path.resolve())
     return data
 
 
-def make_context(recipe: dict, dest_override: str | None = None,
+def make_context(recipe: dict, root_override: str | None = None,
                  bin_override: str | None = None) -> dict:
     pkg = recipe["package"]
     install = recipe.get("install", {})
@@ -223,10 +236,10 @@ def make_context(recipe: dict, dest_override: str | None = None,
         p = p.expanduser()
         return p if p.is_absolute() else Path.cwd() / p
 
-    # --dest is the install root (an alternate $HOME for placement); the
+    # --root is the install root (an alternate $HOME for placement); the
     # recipe's [install] destination is a suffix under that root, so each
     # package keeps its own directory (e.g. <root>/apps/rar)
-    root = resolve(Path(dest_override)) if dest_override else Path.home()
+    root = resolve(Path(root_override)) if root_override else Path.home()
     destination = Path(install.get("destination", "apps"))
     if not destination.is_absolute():
         destination = root / destination
@@ -377,23 +390,31 @@ def fix_exec_bits(path: Path) -> None:
         os.chmod(path, 0o755)
 
 
-def place_specs(specs: list[str], workdir: Path, ctx: dict, action: str) -> list[str]:
+def place_specs(specs: list[str], ctx: dict, action: str) -> list[str]:
     """Apply 'src -> dst' specs for one action: copy, move, or symlink.
 
-    copy/move sources are globs relative to the unpacked working directory.
-    symlink sources are globs over already-installed paths (typically under
-    {destination}) -- never the temp dir -- resolved against the install
-    root when relative.  Returns the installed/linked paths."""
+    Relative src and dst resolve against the install root for all three
+    verbs; the temp unpack dir is reachable only via {staging}.  Returns
+    the installed/linked paths."""
     installed = []
     for spec in specs:
         src, dst_raw = [s.strip() for s in spec.split("->")]
         what = "%s spec %r" % (action, spec)
+        if "{staging}" in dst_raw:
+            raise RecipeError(
+                "%s: {staging} cannot be used in a dst -- the staging dir is "
+                "deleted when the install finishes" % what)
         dst_raw = expand(dst_raw, ctx, what)
         dst = Path(dst_raw).expanduser()
         if not dst.is_absolute():
             dst = Path(ctx["root"]) / dst
 
         if action == "symlink":
+            if "{staging}" in src:
+                raise RecipeError(
+                    "%s: {staging} cannot be used as a symlink target -- the "
+                    "link would dangle as soon as the install finishes"
+                    % what)
             pattern = expand(src, ctx, what)
             if not pattern.startswith("/"):
                 pattern = str(Path(ctx["root"]) / pattern)
@@ -427,9 +448,14 @@ def place_specs(specs: list[str], workdir: Path, ctx: dict, action: str) -> list
             continue
 
         src_glob = expand(src, ctx, what)
-        matches = sorted(globmod.glob(str(workdir / src_glob), recursive=True))
+        if not src_glob.startswith("/"):
+            src_glob = str(Path(ctx["root"]) / src_glob)
+        matches = sorted(globmod.glob(src_glob, recursive=True))
         if not matches:
-            raise RecipeError("%s: no match for %r" % (what, src_glob))
+            raise RecipeError(
+                "%s: no match for %r (relative paths resolve against the "
+                "install root; use {staging}/... for files from the unpacked "
+                "archive)" % (what, src))
 
         for match in matches:
             src_path = Path(match)
@@ -469,7 +495,7 @@ def place_specs(specs: list[str], workdir: Path, ctx: dict, action: str) -> list
     return installed
 
 
-def install_placements(recipe: dict, workdir: Path, ctx: dict) -> list[str]:
+def install_placements(recipe: dict, ctx: dict) -> list[str]:
     """Apply the recipe's [install] copy/move/symlink specs.
 
     Fixed order: copy, then move, then symlink -- symlink targets must
@@ -479,7 +505,7 @@ def install_placements(recipe: dict, workdir: Path, ctx: dict) -> list[str]:
     for action in ("copy", "move", "symlink"):
         specs = install.get(action, [])
         if specs:
-            installed.extend(place_specs(specs, workdir, ctx, action))
+            installed.extend(place_specs(specs, ctx, action))
     if not installed:
         raise RecipeError("%s: [install] needs at least one of copy/move/symlink"
                           % recipe["package"]["name"])
@@ -501,7 +527,7 @@ def type_download_and_unpack(recipe: dict, workdir: Path, ctx: dict) -> list[str
         )
     archive = fetch(url, sha)
     extract(archive, workdir)
-    return install_placements(recipe, workdir, ctx)
+    return install_placements(recipe, ctx)
 
 
 def type_build_from_source(recipe: dict, workdir: Path, ctx: dict) -> list[str]:
@@ -551,8 +577,7 @@ def type_build_from_source(recipe: dict, workdir: Path, ctx: dict) -> list[str]:
             cmd = shlex.split(expand(build["install"], build_ctx, "build.install"))
             run(cmd, cwd=build_root, what="install")
 
-    # placement specs are always relative to the working root, not the build dir
-    return install_placements(recipe, workdir, ctx)
+    return install_placements(recipe, ctx)
 
 
 TYPES = {
@@ -565,15 +590,16 @@ TYPES = {
 # commands
 # --------------------------------------------------------------------------
 
-def install_one(path: Path, dest: str | None, bin_dir: str | None) -> None:
+def install_one(path: Path, root: str | None, bin_dir: str | None) -> None:
     recipe = load_recipe(path)
     name = recipe["package"]["name"]
     version = recipe["package"]["version"]
     rtype = recipe["type"]["name"]
-    ctx = make_context(recipe, dest, bin_dir)
+    ctx = make_context(recipe, root, bin_dir)
 
     step("installing %s %s (%s)" % (name, version, rtype))
     workdir = Path(tempfile.mkdtemp(prefix="qdinstall-"))
+    ctx["staging"] = str(workdir)
     try:
         installed = TYPES[rtype](recipe, workdir, ctx)
     finally:
@@ -606,7 +632,7 @@ def cmd_install(args: argparse.Namespace) -> int:
         if len(recipes) > 1:
             step("=== %s ===" % recipe_path.name)
         try:
-            install_one(recipe_path, args.dest, args.bin)
+            install_one(recipe_path, args.root, args.bin)
         except RecipeError as e:
             eprint("qdinstall: error: %s" % e)
             failed.append(recipe_path.name)
@@ -681,7 +707,7 @@ def main(argv: list[str] | None = None) -> int:
     p_install = sub.add_parser(
         "install", help="install from a recipe file or a directory of .qd recipes")
     p_install.add_argument("recipe", help="recipe file (.qd) or directory of .qd recipes")
-    p_install.add_argument("--dest", metavar="DIR",
+    p_install.add_argument("--root", metavar="DIR",
                            help="install root; [install] destination and the default bin resolve under it")
     p_install.add_argument("--bin", metavar="DIR",
                            help="override the binary directory (default <root>/bin)")

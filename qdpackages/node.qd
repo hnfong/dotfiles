@@ -8,7 +8,7 @@ sha256 = "cc04a76a09f79290194c0646f48fec40354d88969bec467789a5d55dd097f949"
 
 [install]
 destination = "apps"
-copy = ["node-v{version}-{os}-{arch} -> {destination}/"]
+copy = ["{staging}/node-v{version}-{os}-{arch} -> {destination}/"]
 # stable-name symlink; points at the installed tree (the only copy of the
 # actual binaries), not the unpack temp dir
 symlink = ["{destination}/node-v{version}-{os}-{arch}/bin/node -> {destination}/bin/node"]
