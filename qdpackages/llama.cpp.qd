@@ -1,0 +1,42 @@
+# type: DownloadAndUnpack (default)
+
+[package]
+name = "llama.cpp"
+# llama.cpp ships prebuilt binaries as b<build> PRERELEASES, one every
+# few days; the versioned (v1.x) tags are rarer and carry no binary
+# assets, so we track the b-builds instead. Find the latest with:
+#   curl -s https://api.github.com/repos/ggml-org/llama.cpp/releases | grep '"tag_name"'
+# NOTE: old b-builds get deleted upstream, so `bump` can only verify
+# builds that still exist -- always bump to the *newest* one.
+version = "b13007"
+
+[source]
+# asset spells the OS "macos" (not {os} = darwin) and the arch
+# "arm64" -- hardcoded, like fq/typst/pandoc
+url = "https://github.com/ggml-org/llama.cpp/releases/download/{version}/llama-{version}-bin-macos-arm64.tar.gz"
+sha256 = "0b1f700ab0f40d4f147078c601a772503c4b70c02e93bff38b697917c6bbb60d"
+
+[install]
+destination = "apps/llama.cpp"
+# unpacks as llama-<version>/ containing the executables (llama,
+# llama-cli, llama-server, ...) AND their dylibs (libggml*.dylib,
+# libllama*.dylib, ...) side by side. The binaries load their dylibs
+# via @rpath with an @loader_path rpath (verified with otool), which
+# dyld resolves against the symlink-resolved executable path -- so the
+# bin entries can be symlinks, like yt-dlp/pandoc.
+#
+# The tree is copied to a STABLE name ("current"), not left under the
+# versioned directory: builds land every few days and each is ~17 MB,
+# so versioned dirs would pile up fast (the stale-version-cleanup item
+# in the journal doesn't cover this). "current" is replaced wholesale
+# on reinstall.
+copy = ["{staging}/llama-{version} -> {destination}/current"]
+# glob-link every executable: the set of tools changes between builds
+# (llama-completion was llama-cli's predecessor, new ones appear), so
+# listing them individually would rot on every bump. This matches
+# llama* and ggml-* executables while skipping lib*.dylib and LICENSE.
+symlink = [
+  "{destination}/current/llama -> {bin}/llama",
+  "{destination}/current/llama-* -> {bin}/",
+  "{destination}/current/ggml-* -> {bin}/",
+]
