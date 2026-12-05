@@ -161,11 +161,6 @@ function mk {
             fi
             break
         fi
-        if [[ -f gradlew ]]; then
-            echo "Running ./gradlew %@"
-            ./gradlew "$@"
-            break
-        fi
         cd ..
     done
     cd "$PWDBEFOREMK"
