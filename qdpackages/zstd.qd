@@ -16,4 +16,4 @@ install = "make install PREFIX={destination}"
 
 [install]
 destination = "apps/zstd"
-copy = ["{destination}/bin/* -> {bin}/"]
+symlink = ["{destination}/bin/* -> {bin}/"]

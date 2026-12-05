@@ -17,4 +17,4 @@ install = "make install"
 
 [install]
 destination = "apps"
-copy = ["{destination}/bin/htop -> {bin}/htop"]
+symlink = ["{destination}/bin/htop -> {bin}/htop"]

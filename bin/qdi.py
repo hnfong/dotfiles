@@ -43,10 +43,13 @@ the order copy, move, symlink:
 
   copy     copy src (glob, relative to the unpacked working dir) to dst
   move     like copy but moves instead of copying
-  symlink  create a symlink at dst pointing at src; src is an exact path
-           to an already-installed file (typically under {destination}),
-           never the temp working dir; relative src resolves against the
-           install root
+  symlink  create a symlink at dst pointing at src; src is a path (or
+           glob) to an already-installed file, typically under
+           {destination}, never the temp working dir; relative src
+           resolves against the install root.  Prefer symlinks for
+           programs that locate resources relative to the executable
+           (e.g. nvim), and for binaries installed into a {destination}
+           tree by a build.
 
 A dst ending in '/' means 'place into that directory'; otherwise a file
 src is placed at the exact dst path (rename allowed) and a directory src
@@ -371,9 +374,9 @@ def place_specs(specs: list[str], workdir: Path, ctx: dict, action: str) -> list
     """Apply 'src -> dst' specs for one action: copy, move, or symlink.
 
     copy/move sources are globs relative to the unpacked working directory.
-    symlink sources are exact paths to already-installed files (typically
-    under {destination}) -- never the temp dir -- resolved against the
-    install root when relative.  Returns the installed/linked paths."""
+    symlink sources are globs over already-installed paths (typically under
+    {destination}) -- never the temp dir -- resolved against the install
+    root when relative.  Returns the installed/linked paths."""
     installed = []
     for spec in specs:
         src, dst_raw = [s.strip() for s in spec.split("->")]
@@ -384,28 +387,36 @@ def place_specs(specs: list[str], workdir: Path, ctx: dict, action: str) -> list
             dst = Path(ctx["root"]) / dst
 
         if action == "symlink":
-            target = Path(expand(src, ctx, what))
-            if not target.is_absolute():
-                target = Path(ctx["root"]) / target
-            if not target.exists():
+            pattern = expand(src, ctx, what)
+            if not pattern.startswith("/"):
+                pattern = str(Path(ctx["root"]) / pattern)
+            # glob support so '{destination}/bin/* -> {bin}/' can link a whole
+            # directory of installed tools at once
+            matches = sorted(globmod.glob(pattern, recursive=True))
+            if not matches:
                 raise RecipeError(
                     "%s: symlink target %s does not exist (is a copy/move "
                     "spec for it missing, or ordered after this one?)"
-                    % (what, target))
-            if dst_raw.endswith("/") or dst.is_dir():
-                dst.mkdir(parents=True, exist_ok=True)
-                link = dst / target.name
-            else:
-                link = dst
-            if link.is_symlink():
-                link.unlink()
-            elif link.exists():
-                raise RecipeError("%s: refusing to overwrite existing %s "
-                                  "with a symlink" % (what, link))
-            link.parent.mkdir(parents=True, exist_ok=True)
-            os.symlink(str(target), str(link))
-            step("linked %s -> %s" % (link, target))
-            installed.append(str(link))
+                    % (what, pattern))
+            if len(matches) > 1 and not (dst_raw.endswith("/") or dst.is_dir()):
+                raise RecipeError("%s: %d targets but dst %s is not a directory"
+                                  % (what, len(matches), dst))
+            for match in matches:
+                target = Path(match)
+                if dst_raw.endswith("/") or dst.is_dir():
+                    dst.mkdir(parents=True, exist_ok=True)
+                    link = dst / target.name
+                else:
+                    link = dst
+                if link.is_symlink():
+                    link.unlink()
+                elif link.exists():
+                    raise RecipeError("%s: refusing to overwrite existing %s "
+                                      "with a symlink" % (what, link))
+                link.parent.mkdir(parents=True, exist_ok=True)
+                os.symlink(str(target), str(link))
+                step("linked %s -> %s" % (link, target))
+                installed.append(str(link))
             continue
 
         src_glob = expand(src, ctx, what)
