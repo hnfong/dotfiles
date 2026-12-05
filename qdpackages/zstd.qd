@@ -16,4 +16,4 @@ install = "make install PREFIX={destination}"
 
 [install]
 destination = "apps/zstd"
-files = ["{destination}/bin/* -> bin/"]
+files = ["{destination}/bin/* -> {bin}/"]

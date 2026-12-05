@@ -6,10 +6,10 @@ version = "23.01"
 # Official 7-Zip for macOS; ships the 7zz universal binary, no build needed.
 # Replaces p7zip from the old .qdi scheme: its last release (16.02, 2016)
 # does not build with modern clang.  If you have scripts that call 7za,
-# add a second spec like "7zz -> bin/7za".
+# add a second spec like "7zz -> {bin}/7za".
 # note: filename uses 2301 without the dot
 url = "https://www.7-zip.org/a/7z2301-mac.tar.xz"
 sha256 = "343eae9ccbbd8f68320adaaa3c87e0244cf39fad0fbec6b9d2cd3e5b0f8a5fbf"
 
 [install]
-files = ["7zz -> bin/7zz"]
+files = ["7zz -> {bin}/7zz"]

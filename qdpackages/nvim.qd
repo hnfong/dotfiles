@@ -10,5 +10,5 @@ sha256 = "d5ee93b67630d5a87f3d336d0f7e8b2fe6973aa653d3cc93b82b820e6538c1dd"
 destination = "apps"
 files = [
   "nvim-macos-arm64 -> {destination}/",
-  "{destination}/nvim-macos-arm64/bin/* -> bin/",
+  "{destination}/nvim-macos-arm64/bin/* -> {bin}/",
 ]

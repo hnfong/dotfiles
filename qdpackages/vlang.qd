@@ -19,5 +19,5 @@ make = ""
 destination = "apps"
 files = [
   "v -> {destination}/v",
-  "{destination}/v/v -> bin/v",
+  "{destination}/v/v -> {bin}/v",
 ]

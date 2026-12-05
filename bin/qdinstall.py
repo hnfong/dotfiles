@@ -23,7 +23,11 @@ Usage:
   qdinstall.py remove <name>
 
 Templates in recipes: {version}, {os}, {arch}, {home}, {destination},
-{workdir}.  {os} is darwin/linux; {arch} is arm64/x86_64.
+{workdir}, {bin}.  {os} is darwin/linux; {arch} is arm64/x86_64.
+{destination} is the package root ([install] destination, overridable
+with --dest); {bin} is the binary directory (~/bin, overridable with
+--bin).  dst paths in install specs that carry no template resolve
+relative to $HOME as before.
 
 Requires Python 3.9+.  Uses stdlib tomllib when available, otherwise the
 vendored tomli in bin/_vendor/.
@@ -165,20 +169,28 @@ def load_recipe(path: Path) -> dict:
     return data
 
 
-def make_context(recipe: dict, dest_override: str | None = None) -> dict:
+def make_context(recipe: dict, dest_override: str | None = None,
+                 bin_override: str | None = None) -> dict:
     pkg = recipe["package"]
     install = recipe.get("install", {})
-    destination = dest_override or install.get("destination", "apps")
-    dest_path = Path(destination)
-    if not dest_path.is_absolute():
-        dest_path = Path.home() / dest_path
+
+    # the recipe's [install] destination is a $HOME-relative suffix (like the
+    # old DESTINATION_SUFFIX); CLI overrides are ordinary paths, resolved
+    # relative to the current working directory
+    destination = Path(dest_override or install.get("destination", "apps")).expanduser()
+    if not destination.is_absolute():
+        destination = (Path.cwd() if dest_override else Path.home()) / destination
+    bin_dir = Path(bin_override).expanduser() if bin_override else Path.home() / "bin"
+    if bin_override and not bin_dir.is_absolute():
+        bin_dir = Path.cwd() / bin_dir
     build = recipe.get("build", {})
     return {
         "version": pkg["version"],
         "os": detect_os(),
         "arch": detect_arch(),
         "home": str(Path.home()),
-        "destination": str(dest_path),
+        "destination": str(destination),
+        "bin": str(bin_dir),
         "workdir": build.get("workdir", ""),
     }
 
@@ -457,7 +469,7 @@ def cmd_install(args: argparse.Namespace) -> int:
     name = recipe["package"]["name"]
     version = recipe["package"]["version"]
     rtype = recipe["type"]["name"]
-    ctx = make_context(recipe, args.dest)
+    ctx = make_context(recipe, args.dest, args.bin)
 
     step("installing %s %s (%s)" % (name, version, rtype))
     workdir = Path(tempfile.mkdtemp(prefix="qdinstall-"))
@@ -543,7 +555,9 @@ def main(argv: list[str] | None = None) -> int:
     p_install = sub.add_parser("install", help="install from a recipe file")
     p_install.add_argument("recipe")
     p_install.add_argument("--dest", metavar="DIR",
-                           help="override [install] destination")
+                           help="override [install] destination (the {destination} template)")
+    p_install.add_argument("--bin", metavar="DIR",
+                           help="override the binary directory (the {bin} template, default ~/bin)")
     p_install.set_defaults(func=cmd_install)
 
     p_list = sub.add_parser("list", help="list installed packages")

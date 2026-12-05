@@ -17,4 +17,4 @@ install = "make install"
 
 [install]
 destination = "apps"
-files = ["{destination}/bin/htop -> bin/htop"]
+files = ["{destination}/bin/htop -> {bin}/htop"]
