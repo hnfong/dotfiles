@@ -20,5 +20,4 @@ script = "cmake -B build -DCMAKE_BUILD_TYPE=Release && cmake --build build"
 
 [install]
 destination = "apps"
-copy = ["{staging}/xdelta/xdelta3/build/xdelta3 -> {destination}/xdelta3"]
-symlink = ["{destination}/xdelta3 -> {bin}/xdelta3"]
+copy = ["{staging}/xdelta/xdelta3/build/xdelta3 -> {bin}/xdelta3"]

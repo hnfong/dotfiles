@@ -11,10 +11,10 @@ sha256 = "a69acf9b42ff592c4861010fce7d8006805f0d6ef0e8ee647a6ee6e59b743d5c"
 
 [build]
 workdir = "htop-{version}"
-configure = "--prefix={destination}"
+configure = "--prefix={staging}/htop-build"
 make = ""
 install = "make install"
 
 [install]
 destination = "apps"
-symlink = ["{destination}/bin/htop -> {bin}/htop"]
+move = ["{staging}/htop-build/bin/htop -> {bin}/htop"]

@@ -21,7 +21,9 @@ symlink = [
   "{destination}/pypy3.11-v{version}-macos_arm64/bin/pypy -> {bin}/pypy",
   "{destination}/pypy3.11-v{version}-macos_arm64/bin/pypy3 -> {bin}/pypy3",
   "{destination}/pypy3.11-v{version}-macos_arm64/bin/pypy3.11 -> {bin}/pypy3.11",
-  "{destination}/pypy3.11-v{version}-macos_arm64/bin/python -> {bin}/python",
-  "{destination}/pypy3.11-v{version}-macos_arm64/bin/python3 -> {bin}/python3",
-  "{destination}/pypy3.11-v{version}-macos_arm64/bin/python3.11 -> {bin}/python3.11",
+
+  # Do not install "python" since we prefer cpython always.
+  # "{destination}/pypy3.11-v{version}-macos_arm64/bin/python -> {bin}/python",
+  # "{destination}/pypy3.11-v{version}-macos_arm64/bin/python3 -> {bin}/python3",
+  # "{destination}/pypy3.11-v{version}-macos_arm64/bin/python3.11 -> {bin}/python3.11",
 ]
