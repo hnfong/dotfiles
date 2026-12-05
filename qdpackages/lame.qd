@@ -18,13 +18,17 @@ workdir = "lame-{version}"
 #    no Makefile consumes it. The shim claims a new-enough version and
 #    knows of no packages, so the probes fail cleanly.
 # 2. --disable-decoder: 4.0 enables the EXTERNAL libmpg123 decoder by
-#    default and errors out when it's missing; this flag falls back to
-#    lame's bundled mpglib decoder (what 3.100 always used).
+#    default and errors out when it's missing. NOTE: unlike 3.100,
+#    4.0 removed the bundled mpglib decoder sources entirely, so this
+#    build cannot decode MP3 *input* (it errors cleanly: "libmp3lame
+#    not compiled with mpg123 decoding support"). Encoding from
+#    WAV/AIFF/PCM is unaffected.
 # 3. frontend/parse.c uses setlocale() without #include <locale.h>,
 #    which modern clang rejects. Prepend the include.
 #
 # If real pkg-config + libmpg123 ever land on PATH, workarounds 1+2 can
-# be dropped (and 4.0's on-the-fly replaygain gains accuracy).
+# be dropped: MP3 input decoding comes back, and on-the-fly replaygain
+# gains accuracy.
 script = """
 mkdir -p .qd-shim
 cat > .qd-shim/pkg-config <<'EOF'
