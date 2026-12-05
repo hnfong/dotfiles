@@ -17,10 +17,14 @@ State lives in ~/.qdinstall (override with $QDINSTALL_HOME):
   cache/          downloaded archives, keyed by URL, reused across installs
 
 Usage:
-  qdinstall.py install <recipe.qd> [--dest DIR]
-  qdinstall.py list
-  qdinstall.py check <recipe.qd>
-  qdinstall.py remove <name>
+  qdi.py install <recipe.qd | directory> [--dest DIR] [--bin DIR]
+  qdi.py list
+  qdi.py check <recipe.qd>
+  qdi.py remove <name>
+
+When the install argument is a directory, every *.qd recipe in it is
+installed in turn; the run continues past failures and exits non-zero
+if any recipe failed.
 
 Templates in recipes: {version}, {os}, {arch}, {home}, {destination},
 {workdir}, {bin}.  {os} is darwin/linux; {arch} is arm64/x86_64.
@@ -464,12 +468,12 @@ TYPES = {
 # commands
 # --------------------------------------------------------------------------
 
-def cmd_install(args: argparse.Namespace) -> int:
-    recipe = load_recipe(Path(args.recipe))
+def install_one(path: Path, dest: str | None, bin_dir: str | None) -> None:
+    recipe = load_recipe(path)
     name = recipe["package"]["name"]
     version = recipe["package"]["version"]
     rtype = recipe["type"]["name"]
-    ctx = make_context(recipe, args.dest, args.bin)
+    ctx = make_context(recipe, dest, bin_dir)
 
     step("installing %s %s (%s)" % (name, version, rtype))
     workdir = Path(tempfile.mkdtemp(prefix="qdinstall-"))
@@ -488,6 +492,31 @@ def cmd_install(args: argparse.Namespace) -> int:
     }
     save_manifest(manifest)
     step("done: %s %s" % (name, version))
+
+
+def cmd_install(args: argparse.Namespace) -> int:
+    path = Path(args.recipe).expanduser()
+    if path.is_dir():
+        recipes = sorted(path.glob("*.qd"))
+        if not recipes:
+            eprint("qdinstall: no .qd recipes found in %s" % path)
+            return 1
+    else:
+        recipes = [path]
+
+    failed = []
+    for recipe_path in recipes:
+        if len(recipes) > 1:
+            step("=== %s ===" % recipe_path.name)
+        try:
+            install_one(recipe_path, args.dest, args.bin)
+        except RecipeError as e:
+            eprint("qdinstall: error: %s" % e)
+            failed.append(recipe_path.name)
+    if failed:
+        eprint("qdinstall: %d of %d recipes failed: %s"
+               % (len(failed), len(recipes), ", ".join(failed)))
+        return 1
     return 0
 
 
@@ -552,8 +581,9 @@ def main(argv: list[str] | None = None) -> int:
         prog="qdinstall", description="quick and dirty installer")
     sub = parser.add_subparsers(dest="command", required=True)
 
-    p_install = sub.add_parser("install", help="install from a recipe file")
-    p_install.add_argument("recipe")
+    p_install = sub.add_parser(
+        "install", help="install from a recipe file or a directory of .qd recipes")
+    p_install.add_argument("recipe", help="recipe file (.qd) or directory of .qd recipes")
     p_install.add_argument("--dest", metavar="DIR",
                            help="override [install] destination (the {destination} template)")
     p_install.add_argument("--bin", metavar="DIR",
