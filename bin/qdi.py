@@ -11,16 +11,17 @@ should end up.  Two recipe types ship with it:
                                 configure/make/install, copy files into
                                 place.
 
-State lives in ~/.qdinstall (override with $QDINSTALL_HOME):
+State lives in <root>/qdi-data, where root is the --root value ($HOME by
+ default), so a single flag controls both placement and state:
 
   manifest.json   record of installed packages and the files they placed
   cache/          downloaded archives, keyed by URL, reused across installs
 
 Usage:
   qdi.py install <recipe.qd | directory> [--root DIR] [--bin DIR]
-  qdi.py list
-  qdi.py check <recipe.qd>
-  qdi.py remove <name>
+  qdi.py list [--root DIR]
+  qdi.py check <recipe.qd> [--root DIR]
+  qdi.py remove <name> [--root DIR]
 
 When the install argument is a directory, every *.qd recipe in it is
 installed in turn; the run continues past failures and exits non-zero
@@ -93,9 +94,30 @@ except ModuleNotFoundError:  # Python < 3.11
     sys.path.insert(0, str(Path(__file__).resolve().parent / "_vendor"))
     import tomli as toml  # type: ignore
 
-QD_HOME = Path(os.environ.get("QDINSTALL_HOME") or (Path.home() / ".qdinstall"))
-MANIFEST_PATH = QD_HOME / "manifest.json"
-CACHE_DIR = QD_HOME / "cache"
+STATE_DIRNAME = "qdi-data"
+ROOT_HELP = ("install root: packages are placed under it and qdi's state "
+             "(%s/) lives under it (default $HOME)" % STATE_DIRNAME)
+
+
+def resolve_root(root_arg: str | None) -> Path:
+    """Resolve a --root value: absolute as-is, relative to the CWD,
+    defaulting to $HOME."""
+    if root_arg:
+        p = Path(root_arg).expanduser()
+        return p if p.is_absolute() else Path.cwd() / p
+    return Path.home()
+
+
+def qd_data_dir(root: Path) -> Path:
+    return root / STATE_DIRNAME
+
+
+def manifest_path(root: Path) -> Path:
+    return qd_data_dir(root) / "manifest.json"
+
+
+def cache_dir(root: Path) -> Path:
+    return qd_data_dir(root) / "cache"
 
 KNOWN_SECTIONS = {"type", "package", "source", "build", "install"}
 
@@ -132,19 +154,21 @@ def sha256_of(path: Path) -> str:
     return h.hexdigest()
 
 
-def load_manifest() -> dict:
-    if MANIFEST_PATH.exists():
-        with open(MANIFEST_PATH) as f:
+def load_manifest(root: Path) -> dict:
+    path = manifest_path(root)
+    if path.exists():
+        with open(path) as f:
             return json.load(f)
     return {}
 
 
-def save_manifest(manifest: dict) -> None:
-    QD_HOME.mkdir(parents=True, exist_ok=True)
-    tmp = MANIFEST_PATH.with_suffix(".json.tmp")
+def save_manifest(root: Path, manifest: dict) -> None:
+    path = manifest_path(root)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    tmp = path.with_suffix(".json.tmp")
     with open(tmp, "w") as f:
         json.dump(manifest, f, indent=2, sort_keys=True)
-    os.replace(tmp, MANIFEST_PATH)
+    os.replace(tmp, path)
 
 
 # --------------------------------------------------------------------------
@@ -239,7 +263,7 @@ def make_context(recipe: dict, root_override: str | None = None,
     # --root is the install root (an alternate $HOME for placement); the
     # recipe's [install] destination is a suffix under that root, so each
     # package keeps its own directory (e.g. <root>/apps/rar)
-    root = resolve(Path(root_override)) if root_override else Path.home()
+    root = resolve_root(root_override)
     destination = Path(install.get("destination", "apps"))
     if not destination.is_absolute():
         destination = root / destination
@@ -272,12 +296,13 @@ def expand(template: str, ctx: dict, what: str) -> str:
 # fetch / verify / extract
 # --------------------------------------------------------------------------
 
-def fetch(url: str, expected_sha256: str | None) -> Path:
+def fetch(url: str, expected_sha256: str | None, root: Path) -> Path:
     """Download url into the cache (unless already cached and verified)."""
-    CACHE_DIR.mkdir(parents=True, exist_ok=True)
+    cache = cache_dir(root)
+    cache.mkdir(parents=True, exist_ok=True)
     key = hashlib.sha256(url.encode()).hexdigest()[:16]
     name = url.rsplit("/", 1)[-1] or "download"
-    cached = CACHE_DIR / ("%s-%s" % (key, name))
+    cached = cache / ("%s-%s" % (key, name))
 
     if cached.exists():
         if not expected_sha256:
@@ -525,7 +550,7 @@ def type_download_and_unpack(recipe: dict, workdir: Path, ctx: dict) -> list[str
             "qdinstall: warning: %s has no sha256; download is not verified"
             % recipe["package"]["name"]
         )
-    archive = fetch(url, sha)
+    archive = fetch(url, sha, Path(ctx["root"]))
     extract(archive, workdir)
     return install_placements(recipe, ctx)
 
@@ -543,7 +568,7 @@ def type_build_from_source(recipe: dict, workdir: Path, ctx: dict) -> list[str]:
                 "qdinstall: warning: %s has no sha256; download is not verified"
                 % recipe["package"]["name"]
             )
-        archive = fetch(url, sha)
+        archive = fetch(url, sha, Path(ctx["root"]))
         extract(archive, workdir)
 
     # [build] workdir is always relative to the working root, whatever the
@@ -596,6 +621,7 @@ def install_one(path: Path, root: str | None, bin_dir: str | None) -> None:
     version = recipe["package"]["version"]
     rtype = recipe["type"]["name"]
     ctx = make_context(recipe, root, bin_dir)
+    root_path = Path(ctx["root"])
 
     step("installing %s %s (%s)" % (name, version, rtype))
     workdir = Path(tempfile.mkdtemp(prefix="qdinstall-"))
@@ -605,7 +631,7 @@ def install_one(path: Path, root: str | None, bin_dir: str | None) -> None:
     finally:
         shutil.rmtree(workdir, ignore_errors=True)
 
-    manifest = load_manifest()
+    manifest = load_manifest(root_path)
     manifest[name] = {
         "version": version,
         "type": rtype,
@@ -613,7 +639,7 @@ def install_one(path: Path, root: str | None, bin_dir: str | None) -> None:
         "installed_at": time.strftime("%Y-%m-%dT%H:%M:%S%z"),
         "files": installed,
     }
-    save_manifest(manifest)
+    save_manifest(root_path, manifest)
     step("done: %s %s" % (name, version))
 
 
@@ -643,10 +669,11 @@ def cmd_install(args: argparse.Namespace) -> int:
     return 0
 
 
-def cmd_list(_args: argparse.Namespace) -> int:
-    manifest = load_manifest()
+def cmd_list(args: argparse.Namespace) -> int:
+    root = resolve_root(args.root)
+    manifest = load_manifest(root)
     if not manifest:
-        print("nothing installed (manifest: %s)" % MANIFEST_PATH)
+        print("nothing installed (manifest: %s)" % manifest_path(root))
         return 0
     width = max(len(n) for n in manifest)
     for name in sorted(manifest):
@@ -661,7 +688,7 @@ def cmd_check(args: argparse.Namespace) -> int:
     recipe = load_recipe(Path(args.recipe))
     name = recipe["package"]["name"]
     version = recipe["package"]["version"]
-    entry = load_manifest().get(name)
+    entry = load_manifest(resolve_root(args.root)).get(name)
     if entry is None:
         print("%s: not installed" % name)
         return 1
@@ -679,7 +706,8 @@ def cmd_check(args: argparse.Namespace) -> int:
 
 
 def cmd_remove(args: argparse.Namespace) -> int:
-    manifest = load_manifest()
+    root = resolve_root(args.root)
+    manifest = load_manifest(root)
     entry = manifest.get(args.name)
     if entry is None:
         eprint("qdinstall: %s is not installed" % args.name)
@@ -695,7 +723,7 @@ def cmd_remove(args: argparse.Namespace) -> int:
         else:
             step("already gone: %s" % p)
     del manifest[args.name]
-    save_manifest(manifest)
+    save_manifest(root, manifest)
     return 0
 
 
@@ -707,21 +735,23 @@ def main(argv: list[str] | None = None) -> int:
     p_install = sub.add_parser(
         "install", help="install from a recipe file or a directory of .qd recipes")
     p_install.add_argument("recipe", help="recipe file (.qd) or directory of .qd recipes")
-    p_install.add_argument("--root", metavar="DIR",
-                           help="install root; [install] destination and the default bin resolve under it")
+    p_install.add_argument("--root", metavar="DIR", help=ROOT_HELP)
     p_install.add_argument("--bin", metavar="DIR",
                            help="override the binary directory (default <root>/bin)")
     p_install.set_defaults(func=cmd_install)
 
     p_list = sub.add_parser("list", help="list installed packages")
+    p_list.add_argument("--root", metavar="DIR", help=ROOT_HELP)
     p_list.set_defaults(func=cmd_list)
 
     p_check = sub.add_parser("check", help="check a recipe against what is installed")
     p_check.add_argument("recipe")
+    p_check.add_argument("--root", metavar="DIR", help=ROOT_HELP)
     p_check.set_defaults(func=cmd_check)
 
     p_remove = sub.add_parser("remove", help="remove an installed package")
     p_remove.add_argument("name")
+    p_remove.add_argument("--root", metavar="DIR", help=ROOT_HELP)
     p_remove.set_defaults(func=cmd_remove)
 
     args = parser.parse_args(argv)
