@@ -1,0 +1,19 @@
+[type]
+name = "BuildFromSource"
+
+[package]
+name = "htop"
+version = "3.3.0"
+
+[source]
+url = "https://github.com/htop-dev/htop/releases/download/{version}/htop-{version}.tar.xz"
+
+[build]
+workdir = "htop-{version}"
+configure = "--prefix={destination}"
+make = ""
+install = "make install"
+
+[install]
+destination = "apps"
+files = ["{destination}/bin/htop -> bin/htop"]

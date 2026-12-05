@@ -1,0 +1,10 @@
+[package]
+name = "node"
+version = "22.20.0"
+
+[source]
+url = "https://nodejs.org/dist/v{version}/node-v{version}-{os}-{arch}.tar.gz"
+
+[install]
+destination = "apps"
+files = ["node-v{version}-{os}-{arch} -> {destination}/"]

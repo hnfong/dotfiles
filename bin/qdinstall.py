@@ -1,0 +1,522 @@
+#!/usr/bin/env python3
+"""qdinstall -- quick and dirty installer (python edition).
+
+A tiny, type-dispatched installer for small utilities.  Recipes are TOML
+files (default extension .qd) that declare what to fetch and where files
+should end up.  Two recipe types ship with it:
+
+  DownloadAndUnpack  (default)  fetch an archive, verify it, unpack it,
+                                copy selected files into place.
+  BuildFromSource               fetch a tarball or git repo, optionally
+                                configure/make/install, copy files into
+                                place.
+
+State lives in ~/.qdinstall (override with $QDINSTALL_HOME):
+
+  manifest.json   record of installed packages and the files they placed
+  cache/          downloaded archives, keyed by URL, reused across installs
+
+Usage:
+  qdinstall.py install <recipe.qd> [--dest DIR]
+  qdinstall.py list
+  qdinstall.py check <recipe.qd>
+  qdinstall.py remove <name>
+
+Templates in recipes: {version}, {os}, {arch}, {home}, {destination},
+{workdir}.  {os} is darwin/linux; {arch} is arm64/x86_64.
+
+Requires Python 3.9+.  Uses stdlib tomllib when available, otherwise the
+vendored tomli in bin/_vendor/.
+"""
+
+from __future__ import annotations
+
+import argparse
+import glob as globmod
+import hashlib
+import json
+import os
+import platform
+import shlex
+import shutil
+import subprocess
+import sys
+import tarfile
+import tempfile
+import time
+import urllib.request
+import zipfile
+from pathlib import Path
+
+try:
+    import tomllib as toml
+except ModuleNotFoundError:  # Python < 3.11
+    sys.path.insert(0, str(Path(__file__).resolve().parent / "_vendor"))
+    import tomli as toml  # type: ignore
+
+QD_HOME = Path(os.environ.get("QDINSTALL_HOME") or (Path.home() / ".qdinstall"))
+MANIFEST_PATH = QD_HOME / "manifest.json"
+CACHE_DIR = QD_HOME / "cache"
+
+KNOWN_SECTIONS = {"type", "package", "source", "build", "install"}
+
+
+# --------------------------------------------------------------------------
+# helpers
+# --------------------------------------------------------------------------
+
+def eprint(msg: str) -> None:
+    print(msg, file=sys.stderr)
+
+
+def step(msg: str) -> None:
+    print("qdinstall: %s" % msg, flush=True)
+
+
+class RecipeError(Exception):
+    """A recipe is malformed or references something that does not exist."""
+
+
+def detect_os() -> str:
+    return platform.system().lower()  # darwin, linux
+
+
+def detect_arch() -> str:
+    return platform.machine()  # arm64, x86_64
+
+
+def sha256_of(path: Path) -> str:
+    h = hashlib.sha256()
+    with open(path, "rb") as f:
+        for chunk in iter(lambda: f.read(1 << 20), b""):
+            h.update(chunk)
+    return h.hexdigest()
+
+
+def load_manifest() -> dict:
+    if MANIFEST_PATH.exists():
+        with open(MANIFEST_PATH) as f:
+            return json.load(f)
+    return {}
+
+
+def save_manifest(manifest: dict) -> None:
+    QD_HOME.mkdir(parents=True, exist_ok=True)
+    tmp = MANIFEST_PATH.with_suffix(".json.tmp")
+    with open(tmp, "w") as f:
+        json.dump(manifest, f, indent=2, sort_keys=True)
+    os.replace(tmp, MANIFEST_PATH)
+
+
+# --------------------------------------------------------------------------
+# recipe parsing / validation
+# --------------------------------------------------------------------------
+
+def load_recipe(path: Path) -> dict:
+    try:
+        with open(path, "rb") as f:
+            data = toml.load(f)
+    except OSError as e:
+        raise RecipeError("cannot read recipe %s: %s" % (path, e))
+    except toml.TOMLError as e:
+        raise RecipeError("malformed TOML in %s: %s" % (path, e))
+
+    unknown = set(data) - KNOWN_SECTIONS
+    if unknown:
+        raise RecipeError(
+            "%s: unknown section(s): %s (known: %s)"
+            % (path.name, ", ".join(sorted(unknown)), ", ".join(sorted(KNOWN_SECTIONS)))
+        )
+
+    pkg = data.get("package", {})
+    for key in ("name", "version"):
+        if not isinstance(pkg.get(key), str) or not pkg[key]:
+            raise RecipeError("%s: [package] %s is required" % (path.name, key))
+
+    rtype = data.get("type", {}).get("name", "DownloadAndUnpack")
+    if rtype not in TYPES:
+        raise RecipeError(
+            "%s: unknown type %r (known: %s)"
+            % (path.name, rtype, ", ".join(sorted(TYPES)))
+        )
+    data["type"] = {"name": rtype}
+
+    src = data.get("source", {})
+    if rtype == "DownloadAndUnpack":
+        if not src.get("url"):
+            raise RecipeError("%s: [source] url is required for type %s" % (path.name, rtype))
+    elif rtype == "BuildFromSource":
+        if not src.get("url") and not src.get("git"):
+            raise RecipeError(
+                "%s: [source] url or git is required for type %s" % (path.name, rtype)
+            )
+
+    # install.files is a list of "src -> dst" strings
+    files = data.get("install", {}).get("files", [])
+    if not isinstance(files, list) or any(not isinstance(s, str) for s in files):
+        raise RecipeError("%s: [install] files must be a list of strings" % path.name)
+    for spec in files:
+        if spec.count("->") != 1:
+            raise RecipeError(
+                "%s: bad install spec %r (expected 'src -> dst')" % (path.name, spec)
+            )
+
+    data["_path"] = str(path.resolve())
+    return data
+
+
+def make_context(recipe: dict, dest_override: str | None = None) -> dict:
+    pkg = recipe["package"]
+    install = recipe.get("install", {})
+    destination = dest_override or install.get("destination", "apps")
+    dest_path = Path(destination)
+    if not dest_path.is_absolute():
+        dest_path = Path.home() / dest_path
+    build = recipe.get("build", {})
+    return {
+        "version": pkg["version"],
+        "os": detect_os(),
+        "arch": detect_arch(),
+        "home": str(Path.home()),
+        "destination": str(dest_path),
+        "workdir": build.get("workdir", ""),
+    }
+
+
+def expand(template: str, ctx: dict, what: str) -> str:
+    class _Ctx(dict):
+        def __missing__(self, key):
+            raise RecipeError("unknown template variable {%s} in %s" % (key, what))
+
+    try:
+        return template.format_map(_Ctx(ctx))
+    except (KeyError, IndexError, ValueError) as e:
+        raise RecipeError("bad template in %s: %s" % (what, e))
+
+
+# --------------------------------------------------------------------------
+# fetch / verify / extract
+# --------------------------------------------------------------------------
+
+def fetch(url: str, expected_sha256: str | None) -> Path:
+    """Download url into the cache (unless already cached and verified)."""
+    CACHE_DIR.mkdir(parents=True, exist_ok=True)
+    key = hashlib.sha256(url.encode()).hexdigest()[:16]
+    name = url.rsplit("/", 1)[-1] or "download"
+    cached = CACHE_DIR / ("%s-%s" % (key, name))
+
+    if cached.exists():
+        if not expected_sha256:
+            step("using cached %s" % cached.name)
+            return cached
+        actual = sha256_of(cached)
+        if actual == expected_sha256:
+            step("using cached %s (sha256 verified)" % cached.name)
+            return cached
+        eprint("qdinstall: cached file %s failed sha256 check, re-downloading" % cached.name)
+        cached.unlink()
+
+    step("fetching %s" % url)
+    tmp = cached.with_suffix(cached.suffix + ".part")
+    try:
+        req = urllib.request.Request(url, headers={"User-Agent": "qdinstall"})
+        with urllib.request.urlopen(req) as resp, open(tmp, "wb") as out:
+            shutil.copyfileobj(resp, out)
+    except Exception as e:
+        tmp.unlink(missing_ok=True)
+        raise RecipeError("download failed: %s" % e)
+
+    if expected_sha256:
+        actual = sha256_of(tmp)
+        if actual != expected_sha256:
+            tmp.unlink(missing_ok=True)
+            raise RecipeError(
+                "sha256 mismatch for %s\n  expected: %s\n  actual:   %s"
+                % (url, expected_sha256, actual)
+            )
+        step("sha256 verified")
+    os.replace(tmp, cached)
+    return cached
+
+
+def extract(archive: Path, workdir: Path) -> None:
+    lower = archive.name.lower()
+    step("unpacking %s" % archive.name)
+    try:
+        if lower.endswith(".zip"):
+            with zipfile.ZipFile(archive) as zf:
+                zf.extractall(workdir)
+        elif tarfile.is_tarfile(archive):
+            with tarfile.open(archive) as tf:
+                # refuse absolute paths and ../ escapes
+                for member in tf.getmembers():
+                    dest = (workdir / member.name).resolve()
+                    if not str(dest).startswith(str(workdir.resolve())):
+                        raise RecipeError("archive contains unsafe path: %s" % member.name)
+                tf.extractall(workdir)
+        else:
+            raise RecipeError(
+                "cannot determine how to unpack %s (need .zip or tar archive)" % archive.name
+            )
+    except (zipfile.BadZipFile, tarfile.TarError) as e:
+        raise RecipeError("failed to unpack %s: %s" % (archive.name, e))
+
+
+def git_clone(url: str, tag: str | None, workdir: Path) -> Path:
+    target = workdir / Path(url.rstrip("/")).name
+    if target.name.endswith(".git"):
+        target = target.with_name(target.name[:-4])
+    step("cloning %s" % url)
+    run(["git", "clone", url, str(target)], cwd=workdir)
+    if tag:
+        step("checking out %s" % tag)
+        run(["git", "checkout", tag], cwd=target)
+    return target
+
+
+def run(cmd: list[str], cwd: Path, what: str) -> None:
+    step("%s: %s" % (what, " ".join(cmd)))
+    try:
+        proc = subprocess.run(cmd, cwd=str(cwd))
+    except OSError as e:
+        raise RecipeError("%s failed to start: %s" % (what, e))
+    if proc.returncode != 0:
+        raise RecipeError("%s failed with exit code %d" % (what, proc.returncode))
+
+
+# --------------------------------------------------------------------------
+# install (file placement)
+# --------------------------------------------------------------------------
+
+def install_files(specs: list[str], workdir: Path, ctx: dict) -> list[str]:
+    """Place files according to 'src -> dst' specs.  Returns installed paths."""
+    installed = []
+    for spec in specs:
+        src_glob, dst_raw = [s.strip() for s in spec.split("->")]
+        src_glob = expand(src_glob, ctx, "install spec %r" % spec)
+        dst_raw = expand(dst_raw, ctx, "install spec %r" % spec)
+        dst = Path(dst_raw).expanduser()
+        if not dst.is_absolute():
+            dst = Path.home() / dst
+
+        matches = sorted(globmod.glob(str(workdir / src_glob), recursive=True))
+        if not matches:
+            raise RecipeError("install spec %r: no match for %r" % (spec, src_glob))
+
+        for match in matches:
+            src = Path(match)
+            target = dst
+            into_dir = dst_raw.endswith("/") or dst.is_dir()
+            if into_dir:
+                dst.mkdir(parents=True, exist_ok=True)
+                target = dst / src.name
+            if src.is_dir():
+                if target.exists():
+                    shutil.rmtree(target)
+                shutil.copytree(src, target)
+            else:
+                target.parent.mkdir(parents=True, exist_ok=True)
+                shutil.copy2(src, target)
+            step("installed %s" % target)
+            installed.append(str(target))
+    return installed
+
+
+# --------------------------------------------------------------------------
+# recipe types
+# --------------------------------------------------------------------------
+
+def type_download_and_unpack(recipe: dict, workdir: Path, ctx: dict) -> list[str]:
+    src = recipe["source"]
+    url = expand(src["url"], ctx, "source.url")
+    sha = src.get("sha256")
+    if not sha:
+        eprint(
+            "qdinstall: warning: %s has no sha256; download is not verified"
+            % recipe["package"]["name"]
+        )
+    archive = fetch(url, sha)
+    extract(archive, workdir)
+    specs = recipe.get("install", {}).get("files", [])
+    if not specs:
+        raise RecipeError("%s: [install] files is required" % recipe["package"]["name"])
+    return install_files(specs, workdir, ctx)
+
+
+def type_build_from_source(recipe: dict, workdir: Path, ctx: dict) -> list[str]:
+    src = recipe["source"]
+    if src.get("git"):
+        tag = expand(src["tag"], ctx, "source.tag") if src.get("tag") else None
+        repo = git_clone(expand(src["git"], ctx, "source.git"), tag, workdir)
+        build_root = repo
+    else:
+        url = expand(src["url"], ctx, "source.url")
+        sha = src.get("sha256")
+        if not sha:
+            eprint(
+                "qdinstall: warning: %s has no sha256; download is not verified"
+                % recipe["package"]["name"]
+            )
+        archive = fetch(url, sha)
+        extract(archive, workdir)
+        build_root = workdir
+
+    build = recipe.get("build", {})
+    build_ctx = dict(ctx)
+    workdir_rel = expand(build["workdir"], build_ctx, "build.workdir") if build.get("workdir") else ""
+    build_ctx["workdir"] = workdir_rel
+    if workdir_rel:
+        build_root = build_root / workdir_rel
+        if not build_root.is_dir():
+            raise RecipeError("%s: [build] workdir %r not found after unpacking"
+                              % (recipe["package"]["name"], workdir_rel))
+
+    if build.get("script"):
+        script = expand(build["script"], build_ctx, "build.script")
+        run(["/bin/sh", "-c", script], cwd=build_root, what="build script")
+    else:
+        if build.get("configure") is not None:
+            args = shlex.split(expand(build["configure"], build_ctx, "build.configure"))
+            run(["./configure"] + args, cwd=build_root, what="configure")
+        if "make" in build:
+            args = shlex.split(build["make"]) if build["make"] else []
+            run(["make"] + args, cwd=build_root, what="make")
+        if build.get("install"):
+            cmd = shlex.split(expand(build["install"], build_ctx, "build.install"))
+            run(cmd, cwd=build_root, what="install")
+
+    specs = recipe.get("install", {}).get("files", [])
+    if not specs:
+        raise RecipeError("%s: [install] files is required" % recipe["package"]["name"])
+    # install specs are always relative to the working root, not the build dir
+    return install_files(specs, workdir, ctx)
+
+
+TYPES = {
+    "DownloadAndUnpack": type_download_and_unpack,
+    "BuildFromSource": type_build_from_source,
+}
+
+
+# --------------------------------------------------------------------------
+# commands
+# --------------------------------------------------------------------------
+
+def cmd_install(args: argparse.Namespace) -> int:
+    recipe = load_recipe(Path(args.recipe))
+    name = recipe["package"]["name"]
+    version = recipe["package"]["version"]
+    rtype = recipe["type"]["name"]
+    ctx = make_context(recipe, args.dest)
+
+    step("installing %s %s (%s)" % (name, version, rtype))
+    workdir = Path(tempfile.mkdtemp(prefix="qdinstall-"))
+    try:
+        installed = TYPES[rtype](recipe, workdir, ctx)
+    finally:
+        shutil.rmtree(workdir, ignore_errors=True)
+
+    manifest = load_manifest()
+    manifest[name] = {
+        "version": version,
+        "type": rtype,
+        "recipe": recipe["_path"],
+        "installed_at": time.strftime("%Y-%m-%dT%H:%M:%S%z"),
+        "files": installed,
+    }
+    save_manifest(manifest)
+    step("done: %s %s" % (name, version))
+    return 0
+
+
+def cmd_list(_args: argparse.Namespace) -> int:
+    manifest = load_manifest()
+    if not manifest:
+        print("nothing installed (manifest: %s)" % MANIFEST_PATH)
+        return 0
+    width = max(len(n) for n in manifest)
+    for name in sorted(manifest):
+        entry = manifest[name]
+        print("%-*s  %-10s  %-18s  %s"
+              % (width, name, entry.get("version", "?"),
+                 entry.get("installed_at", "?"), entry.get("recipe", "?")))
+    return 0
+
+
+def cmd_check(args: argparse.Namespace) -> int:
+    recipe = load_recipe(Path(args.recipe))
+    name = recipe["package"]["name"]
+    version = recipe["package"]["version"]
+    entry = load_manifest().get(name)
+    if entry is None:
+        print("%s: not installed" % name)
+        return 1
+    if entry.get("version") != version:
+        print("%s: installed %s, recipe wants %s" % (name, entry.get("version"), version))
+        return 1
+    missing = [f for f in entry.get("files", []) if not Path(f).exists()]
+    if missing:
+        print("%s: %s installed but files missing:" % (name, entry.get("version")))
+        for f in missing:
+            print("  %s" % f)
+        return 1
+    print("%s: %s installed and up to date" % (name, version))
+    return 0
+
+
+def cmd_remove(args: argparse.Namespace) -> int:
+    manifest = load_manifest()
+    entry = manifest.get(args.name)
+    if entry is None:
+        eprint("qdinstall: %s is not installed" % args.name)
+        return 1
+    for f in entry.get("files", []):
+        p = Path(f)
+        if p.is_dir() and not p.is_symlink():
+            shutil.rmtree(p, ignore_errors=True)
+            step("removed %s/" % p)
+        elif p.exists() or p.is_symlink():
+            p.unlink()
+            step("removed %s" % p)
+        else:
+            step("already gone: %s" % p)
+    del manifest[args.name]
+    save_manifest(manifest)
+    return 0
+
+
+def main(argv: list[str] | None = None) -> int:
+    parser = argparse.ArgumentParser(
+        prog="qdinstall", description="quick and dirty installer")
+    sub = parser.add_subparsers(dest="command", required=True)
+
+    p_install = sub.add_parser("install", help="install from a recipe file")
+    p_install.add_argument("recipe")
+    p_install.add_argument("--dest", metavar="DIR",
+                           help="override [install] destination")
+    p_install.set_defaults(func=cmd_install)
+
+    p_list = sub.add_parser("list", help="list installed packages")
+    p_list.set_defaults(func=cmd_list)
+
+    p_check = sub.add_parser("check", help="check a recipe against what is installed")
+    p_check.add_argument("recipe")
+    p_check.set_defaults(func=cmd_check)
+
+    p_remove = sub.add_parser("remove", help="remove an installed package")
+    p_remove.add_argument("name")
+    p_remove.set_defaults(func=cmd_remove)
+
+    args = parser.parse_args(argv)
+    try:
+        return args.func(args)
+    except RecipeError as e:
+        eprint("qdinstall: error: %s" % e)
+        return 1
+    except KeyboardInterrupt:
+        eprint("qdinstall: interrupted")
+        return 130
+
+
+if __name__ == "__main__":
+    sys.exit(main())

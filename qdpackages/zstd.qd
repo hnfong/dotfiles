@@ -1,0 +1,19 @@
+[type]
+name = "BuildFromSource"
+
+[package]
+name = "zstd"
+version = "1.4.8"
+
+[source]
+git = "https://github.com/facebook/zstd.git"
+tag = "v{version}"
+
+[build]
+workdir = "zstd"
+make = "-j4"
+install = "make install PREFIX={destination}"
+
+[install]
+destination = "apps/zstd"
+files = ["{destination}/bin/* -> bin/"]

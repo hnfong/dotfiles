@@ -1,0 +1,10 @@
+[package]
+name = "gron"
+version = "0.7.1"
+
+[source]
+# gron 0.7.1 only ships darwin-amd64; runs under Rosetta on arm64
+url = "https://github.com/tomnomnom/gron/releases/download/v{version}/gron-darwin-amd64-{version}.tgz"
+
+[install]
+files = ["gron -> bin/gron"]

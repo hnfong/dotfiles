@@ -1,0 +1,11 @@
+# type: DownloadAndUnpack (default)
+
+[package]
+name = "fq"
+version = "0.15.1"
+
+[source]
+url = "https://github.com/wader/fq/releases/download/v{version}/fq_{version}_{os}_{arch}.zip"
+
+[install]
+files = ["fq -> bin/fq"]

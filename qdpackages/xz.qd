@@ -1,0 +1,21 @@
+[type]
+name = "BuildFromSource"
+
+[package]
+name = "xz"
+version = "5.2.5"
+
+[source]
+# official upstream; the old .qdi used udomain.dl.sourceforge.net, which is
+# unreachable from some networks
+url = "https://tukaani.org/xz/xz-{version}.tar.bz2"
+
+[build]
+workdir = "xz-{version}"
+configure = "--prefix={destination}"
+make = "-j4"
+install = "make install"
+
+[install]
+destination = "apps/xz"
+files = ["{destination}/bin/* -> bin/"]

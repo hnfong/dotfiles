@@ -1,0 +1,15 @@
+[package]
+name = "unrar"
+version = "6.0.0"
+
+[source]
+# note: the old .qdi recipe unpacked this with tar -j (bzip2); it is gzip
+url = "https://www.rarlab.com/rar/rarosx-{version}.tar.gz"
+
+[install]
+destination = "apps/rar"
+files = [
+  "rar/* -> {destination}/",
+  "{destination}/rar -> bin/rar",
+  "{destination}/unrar -> bin/unrar",
+]

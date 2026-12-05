@@ -1,0 +1,9 @@
+[package]
+name = "hear"
+version = "0.6"
+
+[source]
+url = "https://github.com/sveinbjornt/hear/releases/download/{version}/hear-{version}.zip"
+
+[install]
+files = ["hear-{version}/hear -> bin/hear"]

@@ -1,0 +1,21 @@
+[type]
+name = "BuildFromSource"
+
+[package]
+name = "vlang"
+version = "0.2.2"
+
+[source]
+git = "https://github.com/vlang/v"
+tag = "{version}"
+
+[build]
+workdir = "v"
+make = ""
+
+[install]
+destination = "apps"
+files = [
+  "v -> {destination}/v",
+  "{destination}/v/v -> bin/v",
+]

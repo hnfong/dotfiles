@@ -1,0 +1,13 @@
+[package]
+name = "nvim"
+version = "0.11.6"
+
+[source]
+url = "https://github.com/neovim/neovim/releases/download/v{version}/nvim-macos-arm64.tar.gz"
+
+[install]
+destination = "apps"
+files = [
+  "nvim-macos-arm64 -> {destination}/",
+  "{destination}/nvim-macos-arm64/bin/* -> bin/",
+]
