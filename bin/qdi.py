@@ -22,6 +22,12 @@ Usage:
   qdi.py list [--root DIR]
   qdi.py check <recipe.qd> [--root DIR]
   qdi.py remove <name> [--root DIR]
+  qdi.py bump <recipe.qd> <new-version> [--root DIR]
+
+bump rewrites a recipe's version, verifies the new source resolves
+(downloads the archive into the cache, or checks the git tag exists),
+and updates the sha256 line.  The recipe file is only touched after
+everything succeeds; on any error it is left untouched.
 
 When the install argument is a directory, every *.qd recipe in it is
 installed in turn; the run continues past failures and exits non-zero
@@ -72,10 +78,12 @@ vendored tomli in bin/_vendor/.
 from __future__ import annotations
 
 import argparse
+import copy
 import glob as globmod
 import hashlib
 import json
 import os
+import re
 import platform
 import shlex
 import shutil
@@ -727,6 +735,71 @@ def cmd_remove(args: argparse.Namespace) -> int:
     return 0
 
 
+def cmd_bump(args: argparse.Namespace) -> int:
+    path = Path(args.recipe).expanduser()
+    if not path.is_file():
+        eprint("qdinstall: recipe not found: %s" % path)
+        return 1
+    recipe = load_recipe(path)
+    old_version = recipe["package"]["version"]
+    new_version = args.version
+    root = resolve_root(args.root)
+
+    # verify the new version's source BEFORE touching the recipe file
+    new_recipe = copy.deepcopy(recipe)
+    new_recipe["package"]["version"] = new_version
+    ctx = make_context(new_recipe)
+    src = new_recipe["source"]
+
+    sha_note = ""
+    if src.get("git"):
+        url = expand(src["git"], ctx, "source.git")
+        if src.get("tag"):
+            tag = expand(src["tag"], ctx, "source.tag")
+            ref = "refs/tags/%s" % tag
+        else:
+            tag, ref = None, "HEAD"
+        step("verifying git ref %s of %s" % (ref, url))
+        proc = subprocess.run(
+            ["git", "ls-remote", "--exit-code", "--tags", url, ref],
+            capture_output=True, text=True)
+        if proc.returncode != 0 or not proc.stdout.strip():
+            raise RecipeError("git ref %s does not exist in %s"
+                              % (ref, url))
+        sha_note = "(git source; no hash to update)"
+    else:
+        url = expand(src["url"], ctx, "source.url")
+        step("verifying %s" % url)
+        cached = fetch(url, None, root)
+        if "sha256" in src:
+            sha_note = "(sha256 updated)"
+        else:
+            sha_note = "(no sha256 field; URL verified, nothing to record)"
+        new_sha = sha256_of(cached)
+
+    # build the new file contents and swap them in atomically
+    text = path.read_text()
+    new_text, n = re.subn(
+        r'(?m)^version = "%s"$' % re.escape(old_version),
+        'version = "%s"' % new_version, text, count=1)
+    if n != 1:
+        raise RecipeError("could not find 'version = \"%s\"' in %s"
+                          % (old_version, path.name))
+    if not src.get("git") and "sha256" in src:
+        new_text, n = re.subn(
+            r'(?m)^sha256 = "[0-9a-f]{64}"$',
+            'sha256 = "%s"' % new_sha, new_text, count=1)
+        if n != 1:
+            raise RecipeError("could not find a sha256 line in %s" % path.name)
+
+    tmp = path.with_suffix(path.suffix + ".tmp")
+    tmp.write_text(new_text)
+    os.replace(tmp, path)
+    step("bumped %s %s -> %s %s" % (recipe["package"]["name"], old_version,
+                                    new_version, sha_note))
+    return 0
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(
         prog="qdinstall", description="quick and dirty installer")
@@ -753,6 +826,14 @@ def main(argv: list[str] | None = None) -> int:
     p_remove.add_argument("name")
     p_remove.add_argument("--root", metavar="DIR", help=ROOT_HELP)
     p_remove.set_defaults(func=cmd_remove)
+
+    p_bump = sub.add_parser(
+        "bump", help="bump a recipe to a new version, verifying the source "
+                     "and updating its sha256")
+    p_bump.add_argument("recipe", help="recipe file (.qd)")
+    p_bump.add_argument("version", help="new version")
+    p_bump.add_argument("--root", metavar="DIR", help=ROOT_HELP)
+    p_bump.set_defaults(func=cmd_bump)
 
     args = parser.parse_args(argv)
     try:
