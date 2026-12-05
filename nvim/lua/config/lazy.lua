@@ -146,7 +146,7 @@ require("lazy").setup({
     { 'nvim-telescope/telescope.nvim', tag = '0.1.8', dependencies = { 'nvim-lua/plenary.nvim' } },
     { 'nvim-tree/nvim-tree.lua' },
     -- { 'github/copilot.vim' },
-    { 'nvim-treesitter/nvim-treesitter' },
+    { 'nvim-treesitter/nvim-treesitter', branch = 'main' },
     {
         "neovim/nvim-lspconfig",
         config = function()
