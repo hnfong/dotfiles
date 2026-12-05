@@ -1,10 +1,10 @@
 [package]
 name = "nvim"
-version = "0.11.6"
+version = "0.12.7"
 
 [source]
 url = "https://github.com/neovim/neovim/releases/download/v{version}/nvim-macos-arm64.tar.gz"
-sha256 = "d5ee93b67630d5a87f3d336d0f7e8b2fe6973aa653d3cc93b82b820e6538c1dd"
+sha256 = "465d836c7a5bf950f026c4f2debc4764f5699a26e56f431da098bcbbfeab2c70"
 
 [install]
 destination = "apps"
