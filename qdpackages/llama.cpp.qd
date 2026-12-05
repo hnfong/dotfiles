@@ -17,26 +17,20 @@ url = "https://github.com/ggml-org/llama.cpp/releases/download/{version}/llama-{
 sha256 = "0b1f700ab0f40d4f147078c601a772503c4b70c02e93bff38b697917c6bbb60d"
 
 [install]
-destination = "apps/llama.cpp"
+destination = "apps"
 # unpacks as llama-<version>/ containing the executables (llama,
 # llama-cli, llama-server, ...) AND their dylibs (libggml*.dylib,
 # libllama*.dylib, ...) side by side. The binaries load their dylibs
 # via @rpath with an @loader_path rpath (verified with otool), which
 # dyld resolves against the symlink-resolved executable path -- so the
 # bin entries can be symlinks, like yt-dlp/pandoc.
-#
-# The tree is copied to a STABLE name ("current"), not left under the
-# versioned directory: builds land every few days and each is ~17 MB,
-# so versioned dirs would pile up fast (the stale-version-cleanup item
-# in the journal doesn't cover this). "current" is replaced wholesale
-# on reinstall.
-copy = ["{staging}/llama-{version} -> {destination}/current"]
-# glob-link every executable: the set of tools changes between builds
-# (llama-completion was llama-cli's predecessor, new ones appear), so
-# listing them individually would rot on every bump. This matches
-# llama* and ggml-* executables while skipping lib*.dylib and LICENSE.
+copy = ["{staging}/llama-{version} -> {destination}/llama.cpp"]
+# only the main tools are linked into {bin}/ (llama-completion is the
+# predecessor of llama-cli, kept for scripts that still call it); the
+# build ships ~25 more executables (llama-bench, llama-quantize, ...) --
+# add specs here if any become wanted
 symlink = [
-  "{destination}/current/llama -> {bin}/llama",
-  "{destination}/current/llama-* -> {bin}/",
-  "{destination}/current/ggml-* -> {bin}/",
+  "{destination}/llama.cpp/llama-cli -> {bin}/",
+  "{destination}/llama.cpp/llama-server -> {bin}/",
+  "{destination}/llama.cpp/llama-completion -> {bin}/",
 ]
