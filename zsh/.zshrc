@@ -46,7 +46,7 @@ alias cp='cp -iv'
 alias vi='magic_open'
 alias ff='fd --hidden --no-ignore --threads=1 --glob -E venv' # See also 'fx' as function below
 alias vigl='VIGLTMP="`mktemp /tmp/vigl-XXXXX`.gitlog"; git log -n 100 > "$VIGLTMP" && vi "$VIGLTMP"'
-alias vigll='VIGLTMP="`mktemp /tmp/vigl-XXXXX`.gitlog"; git lll -n 100 > "$VIGLTMP" && vi "$VIGLTMP"'
+alias vigll='VIGLTMP="`mktemp /tmp/vigl-XXXXX`.gitlog"; git -c color.ui=never ll -n 100 > "$VIGLTMP" && vi "$VIGLTMP"'
 alias h='helper'
 alias gpr='git pull --rebase'
 alias sw='swift'
@@ -297,10 +297,6 @@ function _hnfong_set_ps1() {
         PROMPT=${PROMPT//blue/red}
         PROMPT=${PROMPT//green/red}
         PROMPT=${PROMPT//yellow/red}
-    fi
-
-    if [[ "$CONDA_PREFIX" ]]; then
-        PROMPT="{$(basename "$CONDA_PREFIX")} $PROMPT"
     fi
 }
 
