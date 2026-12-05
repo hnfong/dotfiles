@@ -288,6 +288,34 @@ def run(cmd: list[str], cwd: Path, what: str) -> None:
 # install (file placement)
 # --------------------------------------------------------------------------
 
+# magic bytes for ELF and Mach-O (32/64-bit, both endiannesses) and fat binaries
+EXEC_MAGICS = (b"\x7fELF", b"\xcf\xfa\xed\xfe", b"\xfe\xed\xfa\xcf",
+               b"\xca\xfe\xba\xbe", b"\xbe\xba\xfe\xca")
+
+
+def looks_executable(path: Path) -> bool:
+    """True if the file has a shebang or a known executable magic header.
+
+    Used to restore the exec bit, which zip archives often drop."""
+    try:
+        with open(path, "rb") as f:
+            head = f.read(4)
+    except OSError:
+        return False
+    return head.startswith(b"#!") or head in EXEC_MAGICS
+
+
+def fix_exec_bits(path: Path) -> None:
+    if path.is_dir():
+        for root, _dirs, files in os.walk(path):
+            for name in files:
+                f = Path(root) / name
+                if looks_executable(f):
+                    os.chmod(f, 0o755)
+    elif looks_executable(path):
+        os.chmod(path, 0o755)
+
+
 def install_files(specs: list[str], workdir: Path, ctx: dict) -> list[str]:
     """Place files according to 'src -> dst' specs.  Returns installed paths."""
     installed = []
@@ -314,9 +342,11 @@ def install_files(specs: list[str], workdir: Path, ctx: dict) -> list[str]:
                 if target.exists():
                     shutil.rmtree(target)
                 shutil.copytree(src, target)
+                fix_exec_bits(target)
             else:
                 target.parent.mkdir(parents=True, exist_ok=True)
                 shutil.copy2(src, target)
+                fix_exec_bits(target)
             step("installed %s" % target)
             installed.append(str(target))
     return installed
