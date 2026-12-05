@@ -4,6 +4,7 @@ version = "22.20.0"
 
 [source]
 url = "https://nodejs.org/dist/v{version}/node-v{version}-{os}-{arch}.tar.gz"
+sha256 = "cc04a76a09f79290194c0646f48fec40354d88969bec467789a5d55dd097f949"
 
 [install]
 destination = "apps"

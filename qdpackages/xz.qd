@@ -9,6 +9,7 @@ version = "5.2.5"
 # official upstream; the old .qdi used udomain.dl.sourceforge.net, which is
 # unreachable from some networks
 url = "https://tukaani.org/xz/xz-{version}.tar.bz2"
+sha256 = "5117f930900b341493827d63aa910ff5e011e0b994197c3b71c08a20228a42df"
 
 [build]
 workdir = "xz-{version}"

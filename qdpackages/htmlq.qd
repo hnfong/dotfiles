@@ -5,6 +5,7 @@ version = "0.4.0"
 [source]
 # htmlq 0.4.0 only ships x86_64-darwin
 url = "https://github.com/mgdm/htmlq/releases/download/v{version}/htmlq-x86_64-darwin.tar.gz"
+sha256 = "2df22ac78faa315388855b1341974f84265f283ef409d2b40ce04f222513addf"
 
 [install]
 files = ["htmlq -> bin/htmlq"]

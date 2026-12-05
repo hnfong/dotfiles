@@ -5,7 +5,9 @@ name = "fq"
 version = "0.15.1"
 
 [source]
-url = "https://github.com/wader/fq/releases/download/v{version}/fq_{version}_{os}_{arch}.zip"
+# note: fq uses "macos" (not "darwin") in its release asset names
+url = "https://github.com/wader/fq/releases/download/v{version}/fq_{version}_macos_{arch}.zip"
+sha256 = "b7fae395469d045d026627a1d945771afad451748c0591c29f419e6bf3709d93"
 
 [install]
 files = ["fq -> bin/fq"]

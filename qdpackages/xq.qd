@@ -4,6 +4,7 @@ version = "1.2.3"
 
 [source]
 url = "https://github.com/sibprogrammer/xq/releases/download/v{version}/xq_{version}_darwin_arm64.tar.gz"
+sha256 = "bdcb04c4ffbed5fc603048f46507721a70d404f5d6bbf64e07ad419a5f936585"
 
 [install]
 files = ["xq -> bin/xq"]
