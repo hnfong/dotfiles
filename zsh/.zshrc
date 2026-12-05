@@ -100,11 +100,6 @@ trap 'echo -n \(Ctrl+C\); return 1' SIGINT
 # Bind F1 to show recent commands (see fc built-in)
 bindkey -s '^[OP' 'fc -d -l -50^M'
 
-function activate_conda {
-    # This is from the installation instructions
-    eval "$(/Users/sidney_fong/apps/miniforge3/bin/conda shell.zsh hook)"
-}
-
 function j {
     if [ -z "$1" ]; then
         cd `cat /tmp/last_go`
@@ -386,30 +381,3 @@ _hnfong_set_ps1
 compdef -d git
 
 eval "$(zoxide init zsh)"
-
-
-function conda_start() {
-
-# Wrap the conda init code to keep it in check
-
-
-
-# >>> conda initialize >>>
-# !! Contents within this block are managed by 'conda init' !!
-__conda_setup="$('/Users/sidney_fong/miniconda3/bin/conda' 'shell.zsh' 'hook' 2> /dev/null)"
-if [ $? -eq 0 ]; then
-    eval "$__conda_setup"
-else
-    if [ -f "/Users/sidney_fong/miniconda3/etc/profile.d/conda.sh" ]; then
-        . "/Users/sidney_fong/miniconda3/etc/profile.d/conda.sh"
-    else
-        export PATH="/Users/sidney_fong/miniconda3/bin:$PATH"
-    fi
-fi
-unset __conda_setup
-# <<< conda initialize <<<
-
-conda env list
-
-echo "usage: conda activate [environment]"
-}
