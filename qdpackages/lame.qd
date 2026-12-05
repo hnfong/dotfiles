@@ -3,23 +3,41 @@ name = "BuildFromSource"
 
 [package]
 name = "lame"
-version = "3.100"
+version = "4.0"
 
 [source]
-# NOTE: lame 4.0 exists but its configure hard-requires pkg-config on
-# PATH (even though no Makefile uses it); this machine has no
-# pkg-config, so we stay on the 3.100 line, which the current
-# ~/apps/lame build also uses.
 url = "https://downloads.sourceforge.net/project/lame/lame/{version}/lame-{version}.tar.gz"
-sha256 = "ddfe36cab873794038ae2c1210557ad34857a4b6bdc515785d1da9e175b1da1e"
+sha256 = "3df5124d5ad3a98312ffd7ba6a9b36230e4f8a3e66d3ce0f425e336c32d216eb"
 
 [build]
 workdir = "lame-{version}"
-# lame.h defines DEPRECATED_OR_OBSOLETE_CODE_REMOVED=1, which makes
-# lame_init_old static -- but libmp3lame.sym still exports it, and
-# modern macOS ld refuses to link the dylib with an exported-but-
-# undefined symbol. Drop it from the export list before building.
-script = "./configure --prefix={destination} && sed -i '' '/lame_init_old/d' include/libmp3lame.sym && make && make install"
+# lame 4.0 needs three small workarounds on this machine (all tested):
+#
+# 1. pkg-config shim: configure hard-requires pkg-config (its configure
+#    AC_MSG_ERRORs if absent) but only uses it to probe OPTIONAL deps;
+#    no Makefile consumes it. The shim claims a new-enough version and
+#    knows of no packages, so the probes fail cleanly.
+# 2. --disable-decoder: 4.0 enables the EXTERNAL libmpg123 decoder by
+#    default and errors out when it's missing; this flag falls back to
+#    lame's bundled mpglib decoder (what 3.100 always used).
+# 3. frontend/parse.c uses setlocale() without #include <locale.h>,
+#    which modern clang rejects. Prepend the include.
+#
+# If real pkg-config + libmpg123 ever land on PATH, workarounds 1+2 can
+# be dropped (and 4.0's on-the-fly replaygain gains accuracy).
+script = """
+mkdir -p .qd-shim
+cat > .qd-shim/pkg-config <<'EOF'
+#!/bin/sh
+case "$1" in
+  --atleast-pkgconfig-version) exit 0 ;;
+  *) exit 1 ;;
+esac
+EOF
+chmod +x .qd-shim/pkg-config
+sed -i '' '1s/^/#include <locale.h>\\n/' frontend/parse.c
+PKG_CONFIG="$PWD/.qd-shim/pkg-config" ./configure --prefix={destination} --disable-decoder && make && make install
+"""
 
 [install]
 destination = "apps/lame"
