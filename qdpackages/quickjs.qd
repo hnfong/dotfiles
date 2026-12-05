@@ -7,9 +7,9 @@ version = "2026.06.04"
 
 [source]
 # bellard/quickjs is still the canonical repo; it does NOT use git tags,
-# so "version" is the date of the latest release noted on
-# https://www.bellard.org/quickjs/ and bump can only verify HEAD exists
+# so we pin it to a commit hash instead
 git = "https://github.com/bellard/quickjs"
+tag = "1febd3c32a91a246a452428b33020a4a5ebc2c21"
 
 [build]
 workdir = "quickjs"
