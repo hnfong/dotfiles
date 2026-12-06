@@ -35,7 +35,7 @@ if [ ! -d "{root}/apps/openssl" ]; then
   echo "qdinstall: openssl.qd must be installed first (expected {root}/apps/openssl)" >&2
   exit 1
 fi
-LDFLAGS="-Wl,-rpath,{root}/apps/openssl/lib" ./configure --prefix={destination} --with-ssl-dir={root}/apps/openssl && make && make install
+LDFLAGS="-Wl,-rpath,{root}/apps/openssl/lib" ./configure --prefix={destination} --with-ssl-dir={root}/apps/openssl && make -j 4 && make install
 """
 
 [install]

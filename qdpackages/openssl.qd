@@ -29,7 +29,7 @@ case "$(uname -m)" in
   *) echo "openssl.qd: unsupported arch $(uname -m)" >&2; exit 1 ;;
 esac
 ./Configure "$TARGET" shared --prefix={destination} --openssldir={destination}/ssl --libdir=lib
-make
+make -j 4
 make install_sw
 """
 
