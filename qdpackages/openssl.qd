@@ -1,0 +1,42 @@
+[type]
+name = "BuildFromSource"
+
+[package]
+name = "openssl"
+version = "3.5.10"
+
+[source]
+url = "https://www.openssl.org/source/openssl-{version}.tar.gz"
+sha256 = "809c73022dfbda5dc7c6c6908cb838d59cbbace61c02f4e6b5cbf0b3c456ca03"
+
+[build]
+workdir = "openssl-{version}"
+# OpenSSL uses its own perl-based ./Configure (capital C), not an
+# autoconf ./configure, so this needs a [build] script instead of the
+# [build] configure key.
+#
+# Why 3.5 LTS and not the current 4.1.x: OpenSSH 10.3p1 is known to
+# fail building against OpenSSL 4.0 (mindrot bug 3952); 10.6p2 does
+# build against 4.0 (wolfi-dev ships that pairing), but for a stable
+# OpenSSH the LTS crypto library is the safe choice. Bump together
+# with openssh.qd if 4.x ever becomes the pairing.
+#
+# install_sw skips docs/man pages (faster, no pod2man dependency).
+script = """
+case "$(uname -m)" in
+  arm64)  TARGET=darwin64-arm64-cc ;;
+  x86_64) TARGET=darwin64-x86_64-cc ;;
+  *) echo "openssl.qd: unsupported arch $(uname -m)" >&2; exit 1 ;;
+esac
+./Configure "$TARGET" shared --prefix={destination} --openssldir={destination}/ssl --libdir=lib
+make
+make install_sw
+"""
+
+[install]
+destination = "apps/openssl"
+# Main purpose is libcrypto for openssh.qd (which links it via
+# --with-ssl-dir and a baked-in rpath). The CLI is linked too because
+# qdi requires at least one placement spec; it is handy for cert and
+# digest work. Nothing else from this tree needs to be on PATH.
+symlink = ["{destination}/bin/openssl -> {bin}/openssl"]

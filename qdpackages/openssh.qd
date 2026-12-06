@@ -1,0 +1,54 @@
+[type]
+name = "BuildFromSource"
+
+[package]
+name = "openssh"
+version = "10.6p2"
+
+[source]
+url = "https://cdn.openbsd.org/pub/OpenBSD/OpenSSH/portable/openssh-{version}.tar.gz"
+sha256 = "9ae44872090cf2f06b3cf9ff147e7f16f309671340763ed2f99248398ae29d5b"
+# Verify with the upstream signature if desired (needs Damien Miller's
+# key): openssh-{version}.tar.gz.asc sits next to the tarball on the
+# same mirror. The pinned sha256 above is computed from the download.
+#
+# Ordering wart: a directory install runs recipes in alphabetical order
+# and "openssh" sorts BEFORE "openssl" (h < l). On a fresh root, either
+# install openssl.qd first, or run the directory install twice -- the
+# first run fails here with an explicit message, the second succeeds.
+
+[build]
+workdir = "openssh-{version}"
+# Links against the libcrypto built by openssl.qd. The -rpath is baked
+# into the binaries so the dylib is found at runtime with no DYLD_*
+# env vars; --with-ssl-dir supplies the -I/-L flags.
+#
+# 10.6 is the release line with the hybrid post-quantum
+# ssh-mldsa44-ed25519 signature algorithm and mlkem768x25519-sha256
+# KEX. Note the ssh-keygen default-key change to ECDSA P-384 landed
+# in git master (Dec 2026) and is NOT in any release; opt in per-key
+# with `ssh-keygen -t ecdsa -b 384` or via ~/.ssh/config.
+script = """
+# (no shell brace groups or literal braces anywhere in this script:
+# curly braces are qdi template syntax and format_map will choke)
+if [ ! -d "{root}/apps/openssl" ]; then
+  echo "qdinstall: openssl.qd must be installed first (expected {root}/apps/openssl)" >&2
+  exit 1
+fi
+LDFLAGS="-Wl,-rpath,{root}/apps/openssl/lib" ./configure --prefix={destination} --with-ssl-dir={root}/apps/openssl && make && make install
+"""
+
+[install]
+destination = "apps/openssh"
+# Client tools only. sshd and sftp-server land in {destination}/sbin
+# but are deliberately NOT linked: the system sshd is launchd-managed
+# and SIP-protected, and this install is client-side. ~/bin precedes
+# /usr/bin on PATH (see zsh/.zshrc), so these shadow Apple's 10.3p1.
+symlink = [
+  "{destination}/bin/ssh -> {bin}/ssh",
+  "{destination}/bin/scp -> {bin}/scp",
+  "{destination}/bin/sftp -> {bin}/sftp",
+  "{destination}/bin/ssh-keygen -> {bin}/ssh-keygen",
+  "{destination}/bin/ssh-add -> {bin}/ssh-add",
+  "{destination}/bin/ssh-agent -> {bin}/ssh-agent",
+]
