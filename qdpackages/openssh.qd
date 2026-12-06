@@ -12,10 +12,10 @@ sha256 = "9ae44872090cf2f06b3cf9ff147e7f16f309671340763ed2f99248398ae29d5b"
 # key): openssh-{version}.tar.gz.asc sits next to the tarball on the
 # same mirror. The pinned sha256 above is computed from the download.
 #
-# Ordering wart: a directory install runs recipes in alphabetical order
-# and "openssh" sorts BEFORE "openssl" (h < l). On a fresh root, either
-# install openssl.qd first, or run the directory install twice -- the
-# first run fails here with an explicit message, the second succeeds.
+# Ordering: a directory install runs recipes in alphabetical order, and
+# "openssh" would sort BEFORE "openssl" (h < l) -- the opposite of the
+# dependency. 000-openssl.qd carries a 000- prefix so it always sorts
+# first, making a fresh directory install work in one pass.
 
 [build]
 workdir = "openssh-{version}"
@@ -32,7 +32,7 @@ script = """
 # (no shell brace groups or literal braces anywhere in this script:
 # curly braces are qdi template syntax and format_map will choke)
 if [ ! -d "{root}/apps/openssl" ]; then
-  echo "qdinstall: openssl.qd must be installed first (expected {root}/apps/openssl)" >&2
+  echo "qdinstall: 000-openssl.qd must be installed first (expected {root}/apps/openssl)" >&2
   exit 1
 fi
 LDFLAGS="-Wl,-rpath,{root}/apps/openssl/lib" ./configure --prefix={destination} --with-ssl-dir={root}/apps/openssl && make -j 4 && make install
