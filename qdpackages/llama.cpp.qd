@@ -33,4 +33,5 @@ symlink = [
   "{destination}/llama.cpp/llama-cli -> {bin}/",
   "{destination}/llama.cpp/llama-server -> {bin}/",
   "{destination}/llama.cpp/llama-completion -> {bin}/",
+  "{destination}/llama.cpp/llama-tokenize -> {bin}/",
 ]
