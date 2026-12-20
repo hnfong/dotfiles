@@ -1,0 +1,15 @@
+# type: DownloadAndUnpack (default)
+
+[package]
+name = "miller"
+version = "6.24.0"
+
+[source]
+# note: the x86_64 asset is named "amd64", not {arch} ("x86_64")
+url = "https://github.com/johnkerl/miller/releases/download/v{version}/miller-{version}-darwin-arm64.tar.gz"
+sha256 = "a7dcddfecd6bcc63524586794342f76c70f16988dab94c5d8ae50aafb5791a72"
+
+[install]
+# single self-contained binary; the tarball also has LICENSE.txt/README.md,
+# which we leave in the unpack dir
+copy = ["{staging}/miller-{version}-darwin-arm64/mlr -> {bin}/mlr"]
