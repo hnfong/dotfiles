@@ -8,13 +8,13 @@ name = "llama.cpp"
 #   curl -s https://api.github.com/repos/ggml-org/llama.cpp/releases | grep '"tag_name"'
 # NOTE: old b-builds get deleted upstream, so `bump` can only verify
 # builds that still exist -- always bump to the *newest* one.
-version = "b13007"
+version = "b13562"
 
 [source]
 # asset spells the OS "macos" (not {os} = darwin) and the arch
 # "arm64" -- hardcoded, like fq/typst/pandoc
 url = "https://github.com/ggml-org/llama.cpp/releases/download/{version}/llama-{version}-bin-macos-arm64.tar.gz"
-sha256 = "0b1f700ab0f40d4f147078c601a772503c4b70c02e93bff38b697917c6bbb60d"
+sha256 = "34ee7d57a384ffa3d7eb352951ea9dec63c1765fb0e36d6d238f47b463760f41"
 
 [install]
 destination = "apps"
