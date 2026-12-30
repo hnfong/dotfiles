@@ -54,9 +54,9 @@ make install prefix="$prefix"
 cd ..
 
 # Download and build tmux
-download_and_check 'https://github.com/tmux/tmux/releases/download/3.5a/tmux-3.5a.tar.gz'
-tar zxvf tmux-3.5a.tar.gz
-cd tmux-3.5a
+download_and_check 'https://github.com/tmux/tmux/releases/download/3.6b/tmux-3.6b.tar.gz'
+tar zxvf tmux-3.6b.tar.gz
+cd tmux-3.6b
 PKG_CONFIG="$prefix"/bin/pkg-config ./configure --enable-utf8proc --prefix="$prefix"
 make -j 10
 make install
