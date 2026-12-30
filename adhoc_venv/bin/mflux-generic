@@ -1,46 +1,74 @@
 #!/bin/bash
-# Usage: symlink this (within the project) to match the name of the actual command installed by the python package. eg. ln -s generic_wrapper mflux-generate
+# Usage: mflux-generic [--type MODEL_TYPE] --prompt "..." [extra mflux flags]
+#   MODEL_TYPE: schnell (default) | flux3 | flux2 | flux2-4b | z-image |
+#               ming | qwen | qwen-edit | all
+# Symlinked into ~/bin by setup.sh. Activates the adhoc venv, then dispatches
+# to the matching mflux-generate-* command.
+# Output defaults to <MODEL_TYPE>.png at 800x600; override with --output /
+# --width / --height after --prompt (later argparse values win).
 set -e
 pushd "$(dirname "$(readlink -f "$0")")"/.. >/dev/null
 source .venv/bin/activate
 popd >/dev/null
 
+MODEL_TYPE=schnell
 if [[ "$1" = "--type" ]]; then
-    shift
-    MODEL_TYPE=$1
-else
-    MODEL_TYPE=schnell
+    MODEL_TYPE=$2
+    shift 2
 fi
 
-    shift
-
-# Warning: will be used without quotes later, avoid args with space here
-COMMON_ARGS="--output $MODEL_TYPE.png --width 800 --height 600"
+COMMON_ARGS=(--output "$MODEL_TYPE.png" --width 800 --height 600)
 
 set -x
 case "$MODEL_TYPE" in
     "flux3")
-        mflux-generate-flux3 --model flux3-image-klein $COMMON_ARGS "$@"
+        # FLUX 3 Image Klein (quality + editing-capable). -q 4 loads the
+        # pre-quantized mflux-community repo instead of bf16.
+        mflux-generate-flux3 --model flux3-image-klein -q 4 "${COMMON_ARGS[@]}" "$@"
         ;;
     "flux2")
-        mflux-generate-flux2 --model themindstudio/flux2-klein-9b-mlx-4bit $COMMON_ARGS "$@"
+        # FLUX.2 klein 9B (non-commercial), cached themindstudio 4-bit build.
+        mflux-generate-flux2 --model themindstudio/flux2-klein-9b-mlx-4bit \
+            --small-text-encoder "${COMMON_ARGS[@]}" "$@"
+        ;;
+    "flux2-4b")
+        # FLUX.2 klein 4B (Apache 2.0), gen + edit in one model.
+        mflux-generate-flux2 --model flux2-klein-4b -q 4 --small-text-encoder \
+            "${COMMON_ARGS[@]}" "$@"
         ;;
     "z-image")
-        mflux-generate-z-image-turbo --model filipstrand/Z-Image-Turbo-mflux-4bit $COMMON_ARGS "$@"
+        mflux-generate-z-image-turbo --model filipstrand/Z-Image-Turbo-mflux-4bit \
+            --small-text-encoder "${COMMON_ARGS[@]}" "$@"
+        ;;
+    "ming")
+        # Ming-Image 0.2 Design (MIT, PR #1077 cherry-pick in ming-0.2.patch).
+        # Uses the local q8 copy in ~/models/mflux — do NOT pass -q, which
+        # would reload the ~53 GB upstream checkpoint.
+        mflux-generate-ming --model ~/models/mflux/ming-image-0.2-design-mflux-q8 \
+            --base-model ming-image-0.2-design "${COMMON_ARGS[@]}" "$@"
+        ;;
+    "qwen")
+        # Qwen-Image-2.1 (research-only license). Text-heavy / RGBA work.
+        mflux-generate-qwen-2.1 -q 4 --small-text-encoder "${COMMON_ARGS[@]}" "$@"
+        ;;
+    "qwen-edit")
+        # Qwen-Image-2.1 edit: pass --image-paths input.png (and --enhance-prompt
+        # is already on). NOTE: --enhance-prompt needs the full Qwen3-VL text
+        # encoder, so --small-text-encoder must NOT be used here.
+        mflux-generate-qwen-2.1-edit -q 4 --enhance-prompt \
+            "${COMMON_ARGS[@]}" "$@"
         ;;
     "schnell")
-        mflux-generate --model schnell $COMMON_ARGS "$@"
+        mflux-generate --model schnell "${COMMON_ARGS[@]}" "$@"
         ;;
-
     "all")
-        set -x
-        "$0" --type schnell "$@"
-        "$0" --type flux3 "$@"
-        "$0" --type flux2 "$@"
-        "$0" --type z-image "$@"
+        for t in schnell flux3 flux2 z-image ming qwen; do
+            "$0" --type "$t" "$@"
+        done
         ;;
     *)
-        echo "Unknown model type: $MODEL_TYPE"
+        echo "Unknown model type: $MODEL_TYPE" >&2
+        echo "Valid: schnell flux3 flux2 flux2-4b z-image ming qwen qwen-edit all" >&2
         exit 1
         ;;
 esac
