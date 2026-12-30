@@ -4,8 +4,10 @@
 #               ming | qwen | qwen-edit | all
 # Symlinked into ~/bin by setup.sh. Activates the adhoc venv, then dispatches
 # to the matching mflux-generate-* command.
-# Output defaults to <MODEL_TYPE>.png at 800x600; override with --output /
-# --width / --height after --prompt (later argparse values win).
+# Output defaults to <MODEL_TYPE>.png at 1024x1024 (the native/training
+# bucket for all current types; Qwen-2.1 requires multiples of 32, the
+# others multiples of 16). Override with --output / --width / --height
+# after --prompt (later argparse values win).
 set -e
 pushd "$(dirname "$(readlink -f "$0")")"/.. >/dev/null
 source .venv/bin/activate
@@ -17,7 +19,7 @@ if [[ "$1" = "--type" ]]; then
     shift 2
 fi
 
-COMMON_ARGS=(--output "$MODEL_TYPE.png" --width 800 --height 600)
+COMMON_ARGS=(--output "$MODEL_TYPE.png" --width 1024 --height 1024)
 
 set -x
 case "$MODEL_TYPE" in
