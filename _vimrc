@@ -15,8 +15,8 @@ set foldminlines=4
 set hls
 set laststatus=2
 set lazyredraw
-set modeline
-set modelines=3
+set nomodeline
+set modelines=0
 set nojoinspaces " don't insert two spaces after special characters like '.'
 set noshowmatch
 set noshowmatch

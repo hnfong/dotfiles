@@ -15,8 +15,8 @@ set hlsearch
 set isfname-==
 set laststatus=2
 set lazyredraw
-set modeline
-set modelines=3
+set nomodeline
+set modelines=0
 set mouse= " Disable 'helpful' mouse modes
 set notermguicolors
 set nojoinspaces " don't insert two spaces after special characters like '.'
